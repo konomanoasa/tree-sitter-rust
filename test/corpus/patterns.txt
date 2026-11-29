@@ -1,0 +1,84 @@
+==================
+Each nested tuple, tuple struct and slice can own one rest pattern
+==================
+fn f() { let (Some(..), [head, tail @ ..], ..) = v; }
+---
+(crate (item (function name: (identifier) (function_parameters) body: (block_expression
+  (let_statement pattern: (tuple_pattern
+    (pattern (tuple_struct_pattern path: (path_in_expression (path_expr_segment (identifier))) (pattern (rest_pattern))))
+    (pattern (slice_pattern (pattern (identifier_pattern name: (identifier)))
+      (pattern (identifier_pattern name: (identifier) pattern: (rest_pattern)))))
+    (pattern (rest_pattern)))
+    value: (path_expression (path_in_expression (path_expr_segment (identifier)))))))))
+
+==================
+A grouped range belongs to its reference and a slice can mix open and bounded ranges
+==================
+fn f() { let (&(0..=5), [(..2), 3..=4]) = v; }
+---
+(crate (item (function name: (identifier) (function_parameters) body: (block_expression
+  (let_statement pattern: (tuple_pattern
+    (pattern (reference_pattern (grouped_pattern (pattern (range_pattern
+      (literal_pattern (literal_expression (integer_literal (number_digits)))) (literal_pattern (literal_expression (integer_literal (number_digits)))))))))
+    (pattern (slice_pattern
+      (pattern (grouped_pattern (pattern (range_pattern (literal_pattern (literal_expression (integer_literal (number_digits))))))))
+      (pattern (range_pattern (literal_pattern (literal_expression (integer_literal (number_digits)))) (literal_pattern (literal_expression (integer_literal (number_digits)))))))))
+    value: (path_expression (path_in_expression (path_expr_segment (identifier)))))))))
+
+==================
+The literal pattern owns a minus sign before type checking
+==================
+fn f() { let -false = v; }
+---
+(crate (item (function name: (identifier) (function_parameters) body: (block_expression
+  (let_statement pattern: (literal_pattern (literal_expression))
+    value: (path_expression (path_in_expression (path_expr_segment (identifier)))))))))
+
+==================
+A rest pattern needs an enclosing sequence
+:error
+==================
+fn f() { match v { .. => 0 } }
+---
+
+==================
+A sequence cannot have a second rest pattern
+:error
+==================
+fn f() { let (x, .., ..) = v; }
+---
+
+==================
+Rest bindings require a slice
+:error
+==================
+fn f() { let (tail @ ..,) = v; }
+---
+
+==================
+An open slice range needs parentheses
+:error
+==================
+fn f() { let [2..] = v; }
+---
+
+==================
+A reference to a modern range needs parentheses
+:error
+==================
+fn f() { let &0..=5 = v; }
+---
+
+==================
+A range pattern bound must be a literal or a path
+:error
+==================
+fn f() { let const {1}..=5 = v; }
+---
+
+==================
+A qualified associated path cannot introduce a tuple struct pattern
+:error
+==================
+fn f(){let <S as T>::V(x) = v;}
+---

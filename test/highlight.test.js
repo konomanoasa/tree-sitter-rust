@@ -1,0 +1,448 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { after, before, test } from "node:test";
+import rust from "@konomanoasa/tree-sitter-rust";
+import Parser from "tree-sitter";
+
+const root = resolve(import.meta.dirname, "..");
+const directory = mkdtempSync(join(tmpdir(), "rust-highlight-"));
+const config = join(directory, "config.json");
+const captures = join(directory, "captures.txt");
+const bracket = "punctuation.bracket";
+const delimiter = "punctuation.delimiter";
+const special = "punctuation.special";
+
+before(() => {
+  const parsers = join(directory, "parsers");
+  mkdirSync(parsers);
+  symlinkSync(root, join(parsers, "tree-sitter-rust"), "junction");
+  const names = Object.keys(
+    JSON.parse(readFileSync(join(root, ".tsqueryrc.json"), "utf8"))
+      .valid_captures.highlights,
+  );
+  const firstThemeColor = 17;
+  writeFileSync(
+    config,
+    JSON.stringify({
+      "parser-directories": [parsers],
+      theme: Object.fromEntries(
+        names.map((name, index) => [name, firstThemeColor + index]),
+      ),
+    }),
+  );
+  writeFileSync(captures, `${names.join("\n")}\n`);
+});
+after(() => rmSync(directory, { recursive: true, force: true }));
+
+function renderedBytes(source) {
+  const path = join(directory, "sample.rs");
+  writeFileSync(path, source);
+  const result = spawnSync(
+    process.execPath,
+    [
+      join(root, "scripts/tree-sitter.js"),
+      "highlight",
+      "--check",
+      "--captures-path",
+      captures,
+      "--config-path",
+      config,
+      "--scope",
+      "source.rust",
+      "--html",
+      "--layout",
+      "fragment",
+      "--style",
+      "classes",
+      path,
+    ],
+    {
+      cwd: root,
+      encoding: "utf8",
+      env: { ...process.env, TREE_SITTER_LIBDIR: join(directory, "lib") },
+    },
+  );
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stderr, /Non-standard highlight captures/);
+  const body = result.stdout.split("<pre><code>")[1]?.split("</code></pre>")[0];
+  assert.ok(body, result.stdout);
+  const bytes = [];
+  const stack = [];
+  let rendered = "";
+  for (const match of body.matchAll(
+    /<span class='([^']*)'>|<[/]span>|([^<]+)/g,
+  )) {
+    if (match[1] !== undefined) stack.push(match[1].replaceAll(" ", "."));
+    else if (match[2] !== undefined) {
+      const value = match[2]
+        .replaceAll("&lt;", "<")
+        .replaceAll("&gt;", ">")
+        .replaceAll("&quot;", '"')
+        .replaceAll("&#39;", "'")
+        .replaceAll("&amp;", "&");
+      rendered += value;
+      bytes.push(...Array(Buffer.byteLength(value)).fill(stack.at(-1) ?? ""));
+    } else assert.notEqual(stack.pop(), undefined);
+  }
+  assert.equal(stack.length, 0);
+  assert.equal(rendered, source);
+  return bytes;
+}
+
+const cases = [
+  {
+    name: "Numeric parts inherit their literal's color while ranges and unary signs keep their own",
+    parts: [
+      ["m", "function.macro"],
+      ["!", special],
+      ["{", bracket],
+      ["-", "operator"],
+      ["0xff_u8", "number"],
+      ["..", "operator"],
+      ["1.5E-2f64", "number.float"],
+      [" "],
+      ["1.", "number.float"],
+      ["/*c*/", "comment"],
+      ["2名前", "number"],
+      ["}", bracket],
+    ],
+  },
+  {
+    name: "String escapes, continuations, delimiters and suffixes have distinct UTF-8 captures",
+    parts: [
+      ["m", "function.macro"],
+      ["!", special],
+      ["{", bracket],
+      ['"', "string"],
+      ["字/*x*/ ", "string"],
+      ["\\n", "string.escape"],
+      ["\\\\", "string.escape"],
+      ["n", "string"],
+      ['\\"', "string.escape"],
+      ["\\", "string.escape"],
+      ["\n"],
+      [" \t", "string.escape"],
+      ["z", "string"],
+      ['"', "string"],
+      ["名前", "string"],
+      [" "],
+      ['b"', "string"],
+      ["\\xFF", "string.escape"],
+      ['"', "string"],
+      [" "],
+      ['c"', "string"],
+      ["\\u{1F600}", "string.escape"],
+      ['"', "string"],
+      [" "],
+      ['r#"\\n"#', "string"],
+      [" "],
+      ["b'", "character"],
+      ["\\n", "string.escape"],
+      ["'suffix", "character"],
+      [" "],
+      ["'", "character"],
+      ["\\u{E9}", "string.escape"],
+      ["'", "character"],
+      ["}", bracket],
+    ],
+  },
+  {
+    name: "A builtin macro path keeps its marker and its prefix has no macro-name capture",
+    parts: [
+      ["crate", "module.builtin"],
+      ["!", special],
+      ["{", bracket],
+      ["}", bracket],
+      [" "],
+      ["fn", "keyword.function"],
+      [" "],
+      ["f", "function"],
+      ["(", bracket],
+      [")", bracket],
+      ["{", bracket],
+      ["prefix", "variable"],
+      ["::", delimiter],
+      ["super", "module.builtin"],
+      ["!", special],
+      ["[", bracket],
+      ["]", bracket],
+      ["}", bracket],
+    ],
+  },
+  {
+    name: "Definition, parameter, call, method and macro use their own UTF-8 leaf ranges",
+    parts: [
+      ["fn", "keyword.function"],
+      [" "],
+      ["café", "function"],
+      ["(", bracket],
+      ["x", "variable.parameter"],
+      [":", delimiter],
+      [" "],
+      ["T", "type"],
+      [")", bracket],
+      [" "],
+      ["{", bracket],
+      [" "],
+      ["ns", "variable"],
+      ["::", delimiter],
+      ["f", "function.call"],
+      ["(", bracket],
+      ["x", "variable"],
+      [")", bracket],
+      [";", delimiter],
+      [" "],
+      ["x", "variable"],
+      [".", delimiter],
+      ["m", "function.method.call"],
+      ["(", bracket],
+      [")", bracket],
+      [";", delimiter],
+      [" "],
+      ["q", "function.macro"],
+      ["!", special],
+      ["(", bracket],
+      ['r#"字"#', "string"],
+      [")", bracket],
+      [";", delimiter],
+      [" "],
+      ["}", bracket],
+    ],
+  },
+  {
+    name: "Attributes, raw field names, generic brackets and comments keep distinct ranges",
+    parts: [
+      ["#", special],
+      ["[", bracket],
+      ["cfg", "attribute"],
+      ["(", bracket],
+      ["test", "variable"],
+      [")", bracket],
+      ["]", bracket],
+      [" "],
+      ["struct", "keyword.type"],
+      [" "],
+      ["S", "type.definition"],
+      ["<", bracket],
+      ["T", "type"],
+      [">", bracket],
+      [" "],
+      ["{", bracket],
+      ["r#type", "property"],
+      [":", delimiter],
+      [" "],
+      ["T", "type"],
+      ["}", bracket],
+      [" "],
+      ["/* ok */", "comment"],
+    ],
+  },
+  {
+    name: "Missing name and unfinished expression leave spaces uncolored",
+    parts: [
+      ["fn", "keyword.function"],
+      [" "],
+      ["(", bracket],
+      [")", bracket],
+      [" "],
+      ["{", bracket],
+      [" "],
+      ["1", "number"],
+      [" "],
+      ["+", "operator"],
+    ],
+  },
+  {
+    name: "Macro rules distinguish bindings from references and doc comments from tokens",
+    parts: [
+      ["/** Doc */", "comment.documentation"],
+      [" "],
+      ["macro_rules", "keyword.directive.define"],
+      ["!", special],
+      [" "],
+      ["m", "function.macro"],
+      [" "],
+      ["{", bracket],
+      ["(", bracket],
+      ["$", special],
+      ["x", "variable.parameter"],
+      [":", delimiter],
+      ["expr", "type"],
+      [")", bracket],
+      ["=>", "operator"],
+      ["{", bracket],
+      ["$", special],
+      ["x", "variable.parameter"],
+      [" ", ""],
+      ["$", special],
+      ["crate", "module.builtin"],
+      ["}", bracket],
+      ["}", bracket],
+    ],
+  },
+];
+for (const { name, parts } of cases) {
+  test(name, () => {
+    const source = parts.map(([part]) => part).join("");
+    const expected = parts.flatMap(([part, capture = ""]) =>
+      Array(Buffer.byteLength(part)).fill(capture),
+    );
+    assert.deepEqual(renderedBytes(source), expected, source);
+  });
+}
+
+test("A literal_prefix query selects only the prefix in each prefixed character or string", () => {
+  const parser = new Parser();
+  parser.setLanguage(rust);
+  const source =
+    'm!{b"A" c"" b\'A\' r"\\n" r"#" br##"a"#b"## cr#"字"# r#name \'r#life}';
+  const tree = parser.parse(source);
+  assert.equal(tree.rootNode.hasError, false);
+  const query = new Parser.Query(rust, "(literal_prefix) @prefix");
+  assert.deepEqual(
+    query
+      .captures(tree.rootNode)
+      .map(({ node }) => [
+        node.parent?.type,
+        node.text,
+        node.parent?.children.map((child) => child.text),
+      ]),
+    [
+      ["byte_string_literal", "b", ["b", '"', "A", '"']],
+      ["c_string_literal", "c", ["c", '"', '"']],
+      ["byte_literal", "b", ["b", "'", "A", "'"]],
+      ["raw_string_literal", "r", ["r", '"', "\\n", '"']],
+      ["raw_string_literal", "r", ["r", '"', "#", '"']],
+      ["raw_byte_string_literal", "br", ["br", "##", '"', 'a"#b', '"', "##"]],
+      ["raw_c_string_literal", "cr", ["cr", "#", '"', "字", '"', "#"]],
+    ],
+  );
+  const hashes = new Parser.Query(rust, "(raw_string_hashes) @hashes");
+  assert.deepEqual(
+    hashes.captures(tree.rootNode).map(({ node }) => node.text),
+    ["##", "##", "#", "#"],
+  );
+});
+
+test("An escape_digits query selects only the digits of hex and Unicode escapes", () => {
+  const parser = new Parser();
+  parser.setLanguage(rust);
+  const source = String.raw`m!{"\u{4_1}\x4142\n" '\u{41}' b'\xFF' b"\x80" c"\u{10_FFFF}" r#"\u{41}\x41"#}`;
+  const tree = parser.parse(source);
+  assert.equal(tree.rootNode.hasError, false);
+  const query = new Parser.Query(
+    rust,
+    "(escape_sequence (escape_digits) @digits)",
+  );
+  assert.deepEqual(
+    query
+      .captures(tree.rootNode)
+      .map(({ node }) => [
+        node.parent?.parent?.type,
+        node.text,
+        node.parent?.children.map((part) => part.text),
+      ]),
+    [
+      ["string_literal", "4_1", ["\\u", "{", "4_1", "}"]],
+      ["string_literal", "41", ["\\x", "41"]],
+      ["char_literal", "41", ["\\u", "{", "41", "}"]],
+      ["byte_literal", "FF", ["\\x", "FF"]],
+      ["byte_string_literal", "80", ["\\x", "80"]],
+      ["c_string_literal", "10_FFFF", ["\\u", "{", "10_FFFF", "}"]],
+    ],
+  );
+});
+
+test("Numeric leaf queries return the original radix, digit runs, exponent and suffix", () => {
+  const parser = new Parser();
+  parser.setLanguage(rust);
+  const source =
+    "m!{0xff_u8 0o_7isize 0b10 1.5E-2f64 1e+_03 0xFE 1_000usize 4. 9名前}";
+  const tree = parser.parse(source);
+  assert.equal(tree.rootNode.hasError, false);
+  const query = new Parser.Query(
+    rust,
+    `
+    [(literal_prefix) (number_digits) (decimal_point)
+     (exponent_marker) (exponent_sign) (literal_suffix)] @part
+  `,
+  );
+  const parts = Map.groupBy(
+    query.captures(tree.rootNode),
+    ({ node }) => node.type,
+  );
+  const texts = (kind) => parts.get(kind)?.map(({ node }) => node.text);
+  assert.deepEqual(texts("literal_prefix"), ["0x", "0o", "0b", "0x"]);
+  assert.deepEqual(texts("number_digits"), [
+    "ff_",
+    "_7",
+    "10",
+    "1",
+    "5",
+    "2",
+    "1",
+    "_03",
+    "FE",
+    "1_000",
+    "4",
+    "9",
+  ]);
+  assert.deepEqual(texts("decimal_point"), [".", "."]);
+  assert.deepEqual(texts("exponent_marker"), ["E", "e"]);
+  assert.deepEqual(texts("exponent_sign"), ["-", "+"]);
+  assert.deepEqual(texts("literal_suffix"), [
+    "u8",
+    "isize",
+    "f64",
+    "usize",
+    "名前",
+  ]);
+});
+
+test("The continuation capture spans the original CRLF and its trailing whitespace", () => {
+  const parser = new Parser();
+  parser.setLanguage(rust);
+  const source = 'fn f(){"字\\\r\n \t\nz"}';
+  const tree = parser.parse(source);
+  assert.equal(tree.rootNode.hasError, false);
+  const query = new Parser.Query(rust, rust.HIGHLIGHTS_QUERY);
+  assert.deepEqual(
+    query
+      .captures(tree.rootNode)
+      .filter(({ name }) => name === "string.escape")
+      .map(({ node }) => [node.type, node.text, node.childCount]),
+    [["escape_sequence", "\\\r\n \t\n", 0]],
+  );
+});
+
+test("Never types and rest patterns capture the anonymous punctuation leaves", () => {
+  const parser = new Parser();
+  parser.setLanguage(rust);
+  const root = parser.parse(
+    "type Never = !; fn f(x: T) { match x { [..] => 0 } }",
+  ).rootNode;
+  assert.equal(root.hasError, false);
+  const query = new Parser.Query(rust, rust.HIGHLIGHTS_QUERY);
+  const symbols = query
+    .captures(root)
+    .filter(({ node }) => ["!", ".."].includes(node.text));
+  assert.deepEqual(
+    symbols.map(({ name, node }) => [node.type, name, node.childCount]),
+    [
+      ["!", "operator", 0],
+      ["!", "type.builtin", 0],
+      ["..", "operator", 0],
+    ],
+  );
+});

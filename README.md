@@ -1,0 +1,29 @@
+# tree-sitter-rust
+
+[![CI](https://github.com/konomanoasa/tree-sitter-rust/actions/workflows/ci.yaml/badge.svg)](https://github.com/konomanoasa/tree-sitter-rust/actions/workflows/ci.yaml)
+[![crates.io](https://img.shields.io/crates/v/konomanoasa-tree-sitter-rust)](https://crates.io/crates/konomanoasa-tree-sitter-rust)
+[![npm](https://img.shields.io/npm/v/@konomanoasa/tree-sitter-rust)](https://www.npmjs.com/package/@konomanoasa/tree-sitter-rust)
+
+[Tree-sitter](https://tree-sitter.github.io/tree-sitter/) grammar for Rust 1.100.1, Edition 2024.
+
+## Installation
+
+```sh
+npm install @konomanoasa/tree-sitter-rust
+```
+
+## Development
+
+```sh
+npm ci
+npm test
+```
+
+## Specification
+
+[The Rust Reference, version 1.100.1](https://doc.rust-lang.org/1.100.1/reference/)
+
+## Licenses
+
+- [MIT](LICENSE)
+- [Unicode License V3](LICENSE-UNICODE) (Unicode data)

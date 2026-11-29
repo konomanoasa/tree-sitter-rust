@@ -1,0 +1,154 @@
+==================
+Trait declarations and implementation definitions share associated item fields
+==================
+trait T { type A; fn f(&self); }
+impl T for S { type A = (); fn f(&self) {} }
+---
+(crate
+  (item (trait_item name: (identifier)
+    (associated_item (type_alias name: (identifier)))
+    (associated_item (function name: (identifier) (function_parameters (function_param (self_param)))))))
+  (item (trait_impl trait: (type_path (type_path_segment (identifier)))
+    type: (type_path (type_path_segment (identifier)))
+    (associated_item (type_alias name: (identifier) type: (tuple_type)))
+    (associated_item (function name: (identifier) (function_parameters (function_param (self_param))) body: (block_expression))))))
+
+==================
+Unsafe external blocks own safe functions and mutable statics
+==================
+unsafe extern "C" { safe fn f(); static mut G: u8; }
+---
+(crate (item (extern_block (string_literal (string_content))
+  (external_item (function name: (identifier) (function_parameters)))
+  (external_item (static_item name: (identifier) type: (type_path (type_path_segment (identifier))))))))
+
+==================
+Edition 2024 requires unsafe on an external block
+:error
+==================
+extern "C" { fn f(); }
+---
+
+==================
+An adjacent as suffix cannot be split into a string expression and a cast
+:error
+==================
+const A: &str = "abc"as &str;
+---
+
+==================
+A keyword lifetime is permitted in a token tree but not a reference type
+:error
+==================
+type A = &'fn u8;
+---
+
+==================
+A free type alias requires its definition
+:error
+==================
+type T;
+---
+
+==================
+A typed self receiver requires an associated function
+:error
+==================
+fn free(self: Box<Self>) {}
+---
+
+==================
+Only an external declaration may omit the pattern of its variadic parameter
+==================
+unsafe extern "C" { fn declared(...); }
+unsafe extern "C" fn defined(ap: ...) {}
+---
+(crate (item (extern_block (string_literal (string_content))
+  (external_item (function name: (identifier) (function_parameters (function_param))))))
+  (item (function (string_literal (string_content)) name: (identifier) (function_parameters
+    (function_param pattern: (identifier_pattern name: (identifier)))) body: (block_expression))))
+
+==================
+A variadic function definition needs a parameter pattern
+:error
+==================
+unsafe extern "C" fn defined(...) {}
+---
+
+==================
+A trait declaration permits a mutable name and its default method permits a tuple pattern
+==================
+trait T { fn f(&self, mut n: u8); fn g((x, y): (u8, u8)) {} }
+---
+(crate (item (trait_item name: (identifier)
+  (associated_item (function name: (identifier) (function_parameters (function_param (self_param))
+    (function_param pattern: (identifier_pattern name: (identifier)) type: (type_path (type_path_segment (identifier)))))))
+  (associated_item (function name: (identifier) (function_parameters (function_param
+    pattern: (tuple_pattern (pattern (identifier_pattern name: (identifier))) (pattern (identifier_pattern name: (identifier))))
+    type: (tuple_type (type_path (type_path_segment (identifier))) (type_path (type_path_segment (identifier))))))
+    body: (block_expression))))))
+
+==================
+External functions own raw names, wildcards and named variadic parameters
+==================
+unsafe extern "C" { fn f(r#type: u8, _: i32, ap: ...); }
+---
+(crate (item (extern_block (string_literal (string_content)) (external_item (function name: (identifier) (function_parameters
+  (function_param pattern: (identifier_pattern name: (raw_identifier)) type: (type_path (type_path_segment (identifier))))
+  (function_param pattern: (wildcard_pattern) type: (type_path (type_path_segment (identifier))))
+  (function_param pattern: (identifier_pattern name: (identifier)))))))))
+
+==================
+A declaration without a body cannot destructure a trait parameter
+:error
+==================
+trait T { fn f((x, y): (u8, u8)); }
+---
+
+==================
+External parameters cannot use binding modifiers
+:error
+==================
+unsafe extern "C" { fn f(mut x: u8); }
+---
+
+==================
+An associated constant declaration requires a name
+:error
+==================
+trait T { const _: u8; }
+---
+
+==================
+An associated constant definition requires a name
+:error
+==================
+impl S { const _: u8 = 1; }
+---
+
+==================
+Edition 2024 rejects relative restricted visibility
+:error
+==================
+pub(in parent) struct S;
+---
+
+==================
+An external reference to the current crate requires a rename
+:error
+==================
+extern crate self;
+---
+
+==================
+Safety qualifiers preserve the function or static item for semantic checking
+==================
+pub(in crate::m) safe fn f() {}
+unsafe static mut S: () = ();
+extern crate self as _;
+---
+(crate
+  (item (visibility (simple_path (identifier)))
+    (function name: (identifier) (function_parameters) body: (block_expression)))
+  (item (static_item name: (identifier) type: (tuple_type) value: (tuple_expression)))
+  (item (extern_crate (as_clause))))

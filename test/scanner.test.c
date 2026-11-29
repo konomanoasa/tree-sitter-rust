@@ -1,0 +1,182 @@
+#include "../src/tree_sitter/parser.h"
+#include <assert.h>
+#include <string.h>
+
+#ifdef TREE_SITTER_REUSE_ALLOCATOR
+#include <stdlib.h>
+void *(*ts_current_calloc)(size_t, size_t) = calloc;
+void (*ts_current_free)(void *) = free;
+#endif
+
+typedef struct {
+  TSLexer lexer;
+  const char *text;
+  size_t length;
+  size_t position;
+  size_t marked;
+} Input;
+
+#include "../src/scanner.c"
+
+static void next_char(TSLexer *lexer, bool skip) {
+  (void)skip;
+  Input *input = (Input *)lexer;
+  if (input->position < input->length) ++input->position;
+  lexer->lookahead = (unsigned char)input->text[input->position];
+}
+
+static void mark(TSLexer *lexer) {
+  Input *input = (Input *)lexer;
+  input->marked = input->position;
+}
+
+static bool at_end(const TSLexer *lexer) {
+  const Input *input = (const Input *)lexer;
+  return input->position == input->length;
+}
+
+static Input input_for(const char *text) {
+  return (
+    Input
+  ){.lexer =
+      {.lookahead = (unsigned char)text[0],
+        .advance = next_char,
+        .mark_end = mark,
+        .eof = at_end},
+    .text = text,
+    .length = strlen(text)};
+}
+
+static void
+brace_lookahead_survives_serialization_without_consuming_comments(void) {
+  void *state = tree_sitter_rust_external_scanner_create();
+  bool valid[TOKEN_TYPE_COUNT] = {[RBRACE] = true, [LET_ELSE] = true};
+  Input input = input_for("} /* nested /* c */ */ else");
+  assert(tree_sitter_rust_external_scanner_scan(state, &input.lexer, valid));
+  assert(input.lexer.result_symbol == RBRACE && input.marked == 1);
+  char buffer[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
+  unsigned length = tree_sitter_rust_external_scanner_serialize(state, buffer);
+  assert(length == 1);
+  tree_sitter_rust_external_scanner_destroy(state);
+  state = tree_sitter_rust_external_scanner_create();
+  tree_sitter_rust_external_scanner_deserialize(state, buffer, length);
+  input = input_for("else");
+  assert(!tree_sitter_rust_external_scanner_scan(state, &input.lexer, valid));
+  tree_sitter_rust_external_scanner_deserialize(state, NULL, 0);
+  input = input_for("else{");
+  assert(tree_sitter_rust_external_scanner_scan(state, &input.lexer, valid));
+  assert(input.lexer.result_symbol == LET_ELSE && input.position == 4);
+  tree_sitter_rust_external_scanner_destroy(state);
+}
+
+static void
+recovery_distinguishes_a_saved_string_closer_from_a_new_opener(void) {
+  void *state = tree_sitter_rust_external_scanner_create();
+  bool open[TOKEN_TYPE_COUNT] = {[STRING_START] = true};
+  Input input = input_for("\"a\"");
+  assert(tree_sitter_rust_external_scanner_scan(state, &input.lexer, open));
+  assert(input.lexer.result_symbol == STRING_START && input.marked == 1);
+
+  char buffer[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
+  unsigned length = tree_sitter_rust_external_scanner_serialize(state, buffer);
+  assert(length == 1);
+  tree_sitter_rust_external_scanner_destroy(state);
+  state = tree_sitter_rust_external_scanner_create();
+  tree_sitter_rust_external_scanner_deserialize(state, buffer, length);
+
+  bool recovery[TOKEN_TYPE_COUNT];
+  for (unsigned i = 0; i < TOKEN_TYPE_COUNT; ++i) recovery[i] = true;
+  input = input_for("\"; fn after(){}");
+  assert(tree_sitter_rust_external_scanner_scan(state, &input.lexer, recovery));
+  assert(
+    input.lexer.result_symbol == STRING_CLOSE_QUOTE && input.position == 1
+  );
+  assert(tree_sitter_rust_external_scanner_serialize(state, buffer) == 0);
+  input = input_for("\"b\"");
+  assert(tree_sitter_rust_external_scanner_scan(state, &input.lexer, recovery));
+  assert(input.lexer.result_symbol == STRING_START && input.marked == 1);
+  tree_sitter_rust_external_scanner_destroy(state);
+}
+
+static void raw_string_allows_255_hashes_and_rejects_256(void) {
+  char text[520];
+  for (size_t hashes = 255; hashes <= 256; ++hashes) {
+    size_t offset = 0;
+    text[offset++] = 'r';
+    memset(text + offset, '#', hashes);
+    offset += hashes;
+    text[offset++] = '"';
+    text[offset++] = 'x';
+    text[offset++] = '"';
+    memset(text + offset, '#', hashes);
+    offset += hashes;
+    text[offset] = 0;
+    Input input = input_for(text);
+    bool valid[TOKEN_TYPE_COUNT] = {[RAW_STRING_START] = true};
+    bool accepted =
+      tree_sitter_rust_external_scanner_scan(NULL, &input.lexer, valid);
+    assert(accepted == (hashes == 255));
+    if (!accepted) continue;
+    assert(input.lexer.result_symbol == RAW_STRING_START && input.marked == 1);
+    void *state = tree_sitter_rust_external_scanner_create();
+    input = input_for(text + input.marked);
+    bool open[TOKEN_TYPE_COUNT] = {
+      [RAW_OPEN_QUOTE] = true,
+      [RAW_OPEN_HASHES] = true
+    };
+    assert(tree_sitter_rust_external_scanner_scan(state, &input.lexer, open));
+    assert(
+      input.lexer.result_symbol == RAW_OPEN_HASHES &&
+      input.position == hashes &&
+      input.lexer.lookahead == '"'
+    );
+    const char *body = input.text + input.position + 1;
+    char buffer[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
+    unsigned length =
+      tree_sitter_rust_external_scanner_serialize(state, buffer);
+    tree_sitter_rust_external_scanner_destroy(state);
+    state = tree_sitter_rust_external_scanner_create();
+    tree_sitter_rust_external_scanner_deserialize(state, buffer, length);
+    input = input_for(body);
+    bool inside[TOKEN_TYPE_COUNT] = {
+      [RAW_STRING_CONTENT] = true,
+      [RAW_CLOSE_QUOTE] = true
+    };
+    assert(tree_sitter_rust_external_scanner_scan(state, &input.lexer, inside));
+    assert(
+      input.lexer.result_symbol == RAW_STRING_CONTENT && input.marked == 1
+    );
+    input = input_for(body + input.marked);
+    assert(tree_sitter_rust_external_scanner_scan(state, &input.lexer, inside));
+    assert(input.lexer.result_symbol == RAW_CLOSE_QUOTE && input.marked == 1);
+    input = input_for(input.text + input.marked);
+    bool close[TOKEN_TYPE_COUNT] = {[RAW_CLOSE_HASHES] = true};
+    assert(tree_sitter_rust_external_scanner_scan(state, &input.lexer, close));
+    assert(
+      input.lexer.result_symbol == RAW_CLOSE_HASHES && at_end(&input.lexer)
+    );
+    assert(tree_sitter_rust_external_scanner_serialize(state, buffer) == 0);
+    tree_sitter_rust_external_scanner_destroy(state);
+  }
+}
+
+static void source_start_returns_only_an_enabled_marker(void) {
+  bool valid[TOKEN_TYPE_COUNT] = {[FILE_START] = true};
+  Input input = input_for("#!tool");
+  assert(!tree_sitter_rust_external_scanner_scan(NULL, &input.lexer, valid));
+  valid[FILE_START] = false;
+  valid[SHEBANG_START] = true;
+  input = input_for("#!tool");
+  assert(tree_sitter_rust_external_scanner_scan(NULL, &input.lexer, valid));
+  assert(input.lexer.result_symbol == SHEBANG_START && input.marked == 0);
+  input = input_for("#![attr]");
+  assert(!tree_sitter_rust_external_scanner_scan(NULL, &input.lexer, valid));
+}
+
+int main(void) {
+  source_start_returns_only_an_enabled_marker();
+  brace_lookahead_survives_serialization_without_consuming_comments();
+  recovery_distinguishes_a_saved_string_closer_from_a_new_opener();
+  raw_string_allows_255_hashes_and_rejects_256();
+  return 0;
+}

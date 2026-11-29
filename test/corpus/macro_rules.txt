@@ -1,0 +1,47 @@
+==================
+Macro matchers and transcribers each own their repetition
+==================
+macro_rules! list { ($($x:expr),*) => { [$($x),*] }; }
+---
+(crate (item (macro_rules_definition name: (identifier)
+  (macro_rule matcher: (macro_matcher (matcher_repetition
+    (macro_binding name: (identifier) fragment: (macro_frag_spec))))
+    transcriber: (macro_transcriber (macro_transcriber (transcriber_repetition
+      (macro_reference name: (identifier)))))))))
+
+==================
+A question-mark repetition cannot have a separator
+:error
+==================
+macro_rules! bad { ($($x:tt),?) => {} }
+---
+
+==================
+A trailing dollar in an unexpanded transcriber belongs to its token tree
+==================
+macro_rules! m { () => {$} }
+---
+(crate (item (macro_rules_definition name: (identifier)
+  (macro_rule matcher: (macro_matcher) transcriber: (macro_transcriber)))))
+
+==================
+An unexpanded transcriber can repeat an empty token tree or a trailing dollar
+==================
+macro_rules! m { () => {$()* $( $ ),+} }
+---
+(crate (item (macro_rules_definition name: (identifier) (macro_rule matcher: (macro_matcher)
+  transcriber: (macro_transcriber (transcriber_repetition) (transcriber_repetition))))))
+
+==================
+A matcher repetition requires a nonempty body
+:error
+==================
+macro_rules! m { ($()*) => {} }
+---
+
+==================
+A plus without a repetition body cannot follow a dollar in a transcriber
+:error
+==================
+macro_rules! m { () => { $+ } }
+---

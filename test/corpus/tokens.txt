@@ -1,0 +1,112 @@
+==================
+Raw identifiers, lifetime tokens and apostrophe-delimited literals remain distinct
+==================
+r#gen!('a 'a' 'r#type 'static r#match b'\xFF');
+---
+(crate (item (macro_invocation_semi path: (simple_path (raw_identifier))
+  tree: (delim_token_tree (lifetime_token) (char_literal (character_content)) (lifetime_token)
+    (lifetime_token) (raw_identifier) (byte_literal (literal_prefix)
+      (escape_sequence prefix: (escape_prefix) (escape_digits)))))))
+
+==================
+A shorter raw closer stays in the literal and the next identifier remains separate
+==================
+m!{r##"a"#b"## next br#"ascii"# cr"utf8字" "text"suffix b"bytes" c"字"}
+---
+(crate (item (macro_invocation_semi path: (simple_path (identifier))
+  tree: (delim_token_tree (raw_string_literal (literal_prefix) (raw_string_hashes) (string_content) (raw_string_hashes)) (identifier)
+    (raw_byte_string_literal (literal_prefix) (raw_string_hashes) (string_content) (raw_string_hashes))
+    (raw_c_string_literal (literal_prefix) (string_content)) (string_literal (string_content) (literal_suffix))
+    (byte_string_literal (literal_prefix) (string_content)) (c_string_literal (literal_prefix) (string_content))))))
+
+==================
+Quoted strings own contiguous text, individual escapes and macro suffixes
+==================
+m!{"" "字\n\\tail\"\t"型 b"\xFF" c"\u{10_FFFF}" r"\n"}
+---
+(crate (item (macro_invocation_semi path: (simple_path (identifier))
+  tree: (delim_token_tree (string_literal)
+    (string_literal (string_content) (escape_sequence) (escape_sequence)
+      (string_content) (escape_sequence) (escape_sequence) (literal_suffix))
+    (byte_string_literal (literal_prefix) (escape_sequence prefix: (escape_prefix) (escape_digits)))
+    (c_string_literal (literal_prefix) (escape_sequence prefix: (escape_prefix) (escape_digits)))
+    (raw_string_literal (literal_prefix) (string_content))))))
+
+==================
+A trailing decimal point, range and field access choose distinct numeric boundaries
+==================
+m!{0b_10u8 0o77 0xff 1. 1.25e-2f32 9E_3 5..8 7.名前}
+---
+(crate (item (macro_invocation_semi path: (simple_path (identifier))
+  tree: (delim_token_tree
+    (integer_literal (literal_prefix) (number_digits) (literal_suffix))
+    (integer_literal (literal_prefix) (number_digits))
+    (integer_literal (literal_prefix) (number_digits))
+    (float_literal (number_digits) (decimal_point))
+    (float_literal (number_digits) (decimal_point) (number_digits) (exponent_marker) (exponent_sign) (number_digits) (literal_suffix))
+    (float_literal (number_digits) (exponent_marker) (number_digits))
+    (integer_literal (number_digits)) (integer_literal (number_digits))
+    (integer_literal (number_digits)) (identifier)))))
+
+==================
+Numeric macro tokens retain suffixes that their literal expressions reject
+==================
+m!{0b1f32 0o7oct 0xFE_tag 1.25u8}
+---
+(crate (item (macro_invocation_semi path: (simple_path (identifier))
+  tree: (delim_token_tree
+    (integer_literal (literal_prefix) (number_digits) (literal_suffix))
+    (integer_literal (literal_prefix) (number_digits) (literal_suffix))
+    (integer_literal (literal_prefix) (number_digits) (literal_suffix))
+    (float_literal (number_digits) (decimal_point) (number_digits) (literal_suffix))))))
+
+==================
+Unguarded and guarded quotes are distinct in Edition 2024
+:error
+==================
+m!{#"text"#}
+---
+
+==================
+A reserved raw identifier cannot split into punctuation and a keyword
+:error
+==================
+m!{r#self}
+---
+
+==================
+An exponent requires a decimal digit
+:error
+==================
+m!{2e+}
+---
+
+==================
+Only Unicode scalar values are valid Unicode escapes
+:error
+==================
+m!{"\u{D800}"}
+---
+
+==================
+A touching identifier and quote form a reserved prefix
+:error
+==================
+m!{prefix"x"}
+---
+
+==================
+BOM retains the original byte position of a non-ASCII identifier
+:cst
+==================
+﻿名!{}
+---
+0:3 - 0:9   crate
+0:3 - 0:9     item
+0:3 - 0:9       macro_invocation_semi
+0:3 - 0:6         path: simple_path
+0:3 - 0:6           identifier `名`
+0:6 - 0:7         "!"
+0:7 - 0:9         tree: delim_token_tree
+0:7 - 0:8           "{"
+0:8 - 0:9           "}"
