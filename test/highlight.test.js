@@ -302,6 +302,23 @@ for (const { name, parts } of cases) {
   });
 }
 
+test("Only standalone parameter bindings receive the parameter capture", () => {
+  const parser = new Parser();
+  parser.setLanguage(rust);
+  const tree = parser.parse(
+    "fn f(arg @ Some(_): T, mut plain: T){|bound @ Some(_), r#type| plain;}",
+  );
+  assert.equal(tree.rootNode.hasError, false);
+  const query = new Parser.Query(rust, rust.HIGHLIGHTS_QUERY);
+  assert.deepEqual(
+    query
+      .captures(tree.rootNode)
+      .filter(({ name }) => name === "variable.parameter")
+      .map(({ node }) => node.text),
+    ["plain", "r#type"],
+  );
+});
+
 test("A literal_prefix query selects only the prefix in each prefixed character or string", () => {
   const parser = new Parser();
   parser.setLanguage(rust);

@@ -120,6 +120,13 @@ impl T for S { type A: Copy = (); }
 ---
 
 ==================
+An inherent implementation cannot define an associated type
+:error
+==================
+impl S { type A = (); }
+---
+
+==================
 A definite const can be followed by an unresolved name, an inferred const and a constraint
 ==================
 type T = F<(), 1, N, ((_)), Item = U>;

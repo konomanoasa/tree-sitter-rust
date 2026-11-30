@@ -392,6 +392,7 @@
 
 (function_param
   pattern: (identifier_pattern
+    !pattern
     name: [
       (identifier)
       (raw_identifier)
@@ -399,6 +400,7 @@
 
 (closure_param
   pattern: (identifier_pattern
+    !pattern
     name: [
       (identifier)
       (raw_identifier)

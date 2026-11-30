@@ -57,6 +57,22 @@ fn f() { a..b..c }
 ---
 
 ==================
+Unary and binary operands can start with a range and its endpoint owns tighter operators
+==================
+fn f(){(&.., a + ..=b * c, .. ..n)}
+---
+(crate (item (function name: (identifier) (function_parameters)
+  body: (block_expression value: (tuple_expression
+    (borrow_expression value: (range_expression))
+    (arithmetic_or_logical_expression
+      left: (path_expression (path_in_expression (path_expr_segment (identifier))))
+      right: (range_expression end: (arithmetic_or_logical_expression
+        left: (path_expression (path_in_expression (path_expr_segment (identifier))))
+        right: (path_expression (path_in_expression (path_expr_segment (identifier)))))))
+    (range_expression end: (range_expression
+      end: (path_expression (path_in_expression (path_expr_segment (identifier)))))))))))
+
+==================
 A lazy boolean let-else initializer requires grouping
 :error
 ==================

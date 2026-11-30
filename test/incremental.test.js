@@ -94,6 +94,18 @@ const cases = [
     ],
   },
   {
+    name: "String recovery keeps forbidden whitespace inside the literal",
+    initial: 'fn f(){"\r\n/*text*/"}',
+    edits: [
+      ["\r\n", "\r", true],
+      ["/*text*/", "", true],
+      ["\r", "\\\n\r", false],
+      ["\\\n\r", "\u2028", false],
+      ['{"', '{b"', true],
+      ["\u2028", "\t", false],
+    ],
+  },
+  {
     name: "Changing escape digits and braces respects scalar and ASCII boundaries",
     initial: String.raw`fn f(){let c='\u{D7FF}';}`,
     edits: [
