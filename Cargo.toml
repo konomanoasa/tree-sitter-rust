@@ -1,6 +1,6 @@
 [package]
 name = "konomanoasa-tree-sitter-rust"
-version = "0.2.0"
+version = "0.2.1"
 description = "Tree-sitter grammar for Rust."
 readme = "README.md"
 license = "MIT"
