@@ -1657,7 +1657,6 @@ export default grammar({
         repeat($.outer_attribute),
         choice(field("name", $._identifier), namedFieldValue($, $._expression)),
       ),
-    // Share the ordinary list prefix until the first assignee-only element.
     _non_struct_assignee: ($) =>
       choice(
         $.underscore_expression,

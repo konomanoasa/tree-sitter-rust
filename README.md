@@ -5,7 +5,8 @@
 [![npm](https://img.shields.io/npm/v/@konomanoasa/tree-sitter-rust)](https://www.npmjs.com/package/@konomanoasa/tree-sitter-rust)
 [![PyPI](https://img.shields.io/pypi/v/konomanoasa-tree-sitter-rust)](https://pypi.org/project/konomanoasa-tree-sitter-rust/)
 
-[Tree-sitter](https://tree-sitter.github.io/tree-sitter/) grammar for Rust 1.100.1, Edition 2024.
+[Tree-sitter](https://tree-sitter.github.io/tree-sitter/) grammar for
+Rust 1.100.1, Edition 2024.
 
 ## Installation
 

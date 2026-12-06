@@ -1,19 +1,18 @@
-import {
-  copyFileSync,
-  mkdtempSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import assert from "node:assert/strict";
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { npmArchive, npmCommand, root, run } from "../support/build.js";
+import { npmArchive, root, run, runNpm } from "../support/build.js";
 
-test("Installing the npm tarball builds the native addon and exposes its query and metadata", () => {
-  const directory = mkdtempSync(join(tmpdir(), "rust-node-"));
+test("npm archives build installable Node.js bindings with their public API", () => {
+  const temporaryRoot =
+    process.platform === "win32"
+      ? process.env.RUNNER_TEMP || tmpdir()
+      : tmpdir();
+  const directory = mkdtempSync(join(temporaryRoot, "node-"));
   try {
-    const archive = realpathSync(npmArchive(directory));
+    const archive = npmArchive(directory);
     writeFileSync(
       join(directory, "package.json"),
       JSON.stringify({
@@ -25,15 +24,17 @@ test("Installing the npm tarball builds the native addon and exposes its query a
         },
       }),
     );
-    npmCommand(
-      ["install", "--prefer-offline", "--no-audit", archive],
-      directory,
-    );
+    runNpm(["install", archive], directory);
     copyFileSync(
       join(root, "test/bindings.test.js"),
       join(directory, "bindings.test.js"),
     );
-    run(process.execPath, ["bindings.test.js"], directory);
+    const output = run(
+      process.execPath,
+      ["--test-reporter=tap", "bindings.test.js"],
+      directory,
+    );
+    assert.match(output, /^# pass [1-9][0-9]*$/m);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

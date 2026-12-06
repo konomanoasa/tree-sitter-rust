@@ -495,9 +495,7 @@ nested_tree_start(TSLexer *lexer, int start_token, bool inside_enclosing_tree) {
   return start_token;
 }
 
-// Reports whether a pattern and then a guard or `=>` follow a block-like match
-// arm value. Delimited tokens inside a type argument or macro invocation
-// can contain unrelated guards and arrows.
+// Type arguments and macro invocations can contain unrelated guards and arrows.
 static bool arm_follows(TSLexer *lexer) {
   size_t depth = 0;
   size_t tree = 0;
@@ -563,8 +561,6 @@ static bool arm_follows(TSLexer *lexer) {
   }
 }
 
-// Reports whether the next match arm, rather than an operand of the
-// block-like arm value, starts after the trivia.
 static bool arm_ends(TSLexer *lexer) {
   for (;;) {
     while (whitespace(lexer->lookahead)) advance(lexer);

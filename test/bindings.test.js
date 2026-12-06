@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import rust from "@konomanoasa/tree-sitter-rust";
+import language from "@konomanoasa/tree-sitter-rust";
 import Parser from "tree-sitter";
 
-test("The Node.js language parses a raw string and exposes the function capture and crate metadata", () => {
-  const source = 'fn sample(){r#"ready"#}';
+test("Node.js parses a raw string and exposes the function capture and crate metadata", () => {
   const parser = new Parser();
-  parser.setLanguage(rust);
+  parser.setLanguage(language);
+  assert.equal(parser.getLanguage(), language);
+  const source = 'fn sample(){r#"ready"#}';
   const root = parser.parse(source).rootNode;
   assert.equal(root.type, "crate");
   assert.equal(root.hasError, false);
@@ -16,9 +17,9 @@ test("The Node.js language parses a raw string and exposes the function capture 
     'r#"ready"#',
   );
   assert.ok(
-    rust.nodeTypeInfo.some((node) => node.named && node.type === "crate"),
+    language.nodeTypeInfo.some((node) => node.named && node.type === "crate"),
   );
-  const query = new Parser.Query(rust, rust.HIGHLIGHTS_QUERY);
+  const query = new Parser.Query(language, language.HIGHLIGHTS_QUERY);
   assert.deepEqual(
     query
       .captures(root)

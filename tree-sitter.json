@@ -7,9 +7,14 @@
       "scope": "source.rust",
       "path": ".",
       "file-types": ["rs"],
-      "injection-regex": "^rust$",
       "highlights": "queries/highlights.scm",
-      "external-files": ["src/tokens.h", "src/tokens.json", "unicode/identifiers.js", "unicode/properties.json", "unicode/ranges.js"]
+      "external-files": [
+        "src/tokens.h",
+        "src/tokens.json",
+        "unicode/identifiers.js",
+        "unicode/properties.json",
+        "unicode/ranges.js"
+      ]
     }
   ],
   "metadata": {
