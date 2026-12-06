@@ -14,6 +14,37 @@ impl T for S { type A = (); fn f(&self) {} }
     (associated_item (function name: (identifier) (function_parameters (function_param (self_param))) body: (block_expression))))))
 
 ==================
+A negative implementation and implementations and returns of the never type share the exclamation mark
+==================
+unsafe impl<T> !Sync for S<T> {}
+impl ! {}
+fn f() -> !where T: A { loop {} }
+---
+(crate
+  (item (trait_impl (generic_params (type_param name: (identifier)))
+    trait: (type_path (type_path_segment (identifier)))
+    type: (type_path (type_path_segment (identifier) (generic_args (type_path (type_path_segment (identifier))))))))
+  (item (inherent_impl type: (never_type)))
+  (item (function name: (identifier) (function_parameters) return_type: (never_type)
+    (where_clause (where_predicate (type_path (type_path_segment (identifier)))
+      (bounds (trait_bound (type_path (type_path_segment (identifier)))))))
+    body: (block_expression (expression_statement (loop_expression (block_expression)))))))
+
+==================
+An inherent implementation reads a single angle-bracketed name before a path as generic parameters
+==================
+impl <T>::U {}
+impl <T as X>::V {}
+---
+(crate
+  (item (inherent_impl (generic_params (type_param name: (identifier)))
+    type: (type_path (type_path_segment (identifier)))))
+  (item (inherent_impl type: (qualified_type_path
+    (qualified_path_type type: (type_path (type_path_segment (identifier)))
+      (type_path (type_path_segment (identifier))))
+    (type_path_segment (identifier))))))
+
+==================
 Unsafe external blocks own safe functions and mutable statics
 ==================
 unsafe extern "C" { safe fn f(); static mut G: u8; }
@@ -23,11 +54,14 @@ unsafe extern "C" { safe fn f(); static mut G: u8; }
   (external_item (static_item name: (identifier) type: (type_path (type_path_segment (identifier))))))))
 
 ==================
-Edition 2024 requires unsafe on an external block
-:error
+External blocks without unsafe retain their ABI and declarations
 ==================
-extern "C" { fn f(); }
+extern "C" {}
+extern { fn f(); }
 ---
+(crate
+  (item (extern_block (string_literal (string_content))))
+  (item (extern_block (external_item (function name: (identifier) (function_parameters))))))
 
 ==================
 An adjacent as suffix cannot be split into a string expression and a cast

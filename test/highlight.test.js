@@ -102,6 +102,34 @@ function renderedBytes(source) {
 
 const cases = [
   {
+    name: "lifetime bounds and loop labels use their owning context",
+    parts: [
+      ["fn", "keyword.function"],
+      [" "],
+      ["f", "function"],
+      ["<", bracket],
+      ["'a", "attribute"],
+      [">(", bracket],
+      ["x", "variable.parameter"],
+      [":", delimiter],
+      ["&", "operator"],
+      ["'a", "attribute"],
+      [" "],
+      ["T", "type"],
+      ["){", bracket],
+      ["'outer", "label"],
+      [":", delimiter],
+      [" "],
+      ["loop", "keyword.repeat"],
+      ["{", bracket],
+      ["break", "keyword.repeat"],
+      [" "],
+      ["'outer", "label"],
+      [";", delimiter],
+      ["}}", bracket],
+    ],
+  },
+  {
     name: "Numeric parts inherit their literal's color while ranges and unary signs keep their own",
     parts: [
       ["m", "function.macro"],
@@ -124,7 +152,7 @@ const cases = [
       ["m", "function.macro"],
       ["!", special],
       ["{", bracket],
-      ['"', "string"],
+      ['"', "punctuation.delimiter"],
       ["字/*x*/ ", "string"],
       ["\\n", "string.escape"],
       ["\\\\", "string.escape"],
@@ -134,18 +162,23 @@ const cases = [
       ["\n"],
       [" \t", "string.escape"],
       ["z", "string"],
-      ['"', "string"],
+      ['"', "punctuation.delimiter"],
       ["名前", "string"],
       [" "],
-      ['b"', "string"],
+      ["b", "string"],
+      ['"', "punctuation.delimiter"],
       ["\\xFF", "string.escape"],
-      ['"', "string"],
+      ['"', "punctuation.delimiter"],
       [" "],
-      ['c"', "string"],
+      ["c", "string"],
+      ['"', "punctuation.delimiter"],
       ["\\u{1F600}", "string.escape"],
-      ['"', "string"],
+      ['"', "punctuation.delimiter"],
       [" "],
-      ['r#"\\n"#', "string"],
+      ["r", "string"],
+      ['#"', "punctuation.delimiter"],
+      ["\\n", "string"],
+      ['"#', "punctuation.delimiter"],
       [" "],
       ["b'", "character"],
       ["\\n", "string.escape"],
@@ -154,6 +187,24 @@ const cases = [
       ["'", "character"],
       ["\\u{E9}", "string.escape"],
       ["'", "character"],
+      ["}", bracket],
+    ],
+  },
+  {
+    name: "An extern crate declaration highlights both import keywords",
+    parts: [
+      ["extern", "keyword.import"],
+      [" "],
+      ["crate", "keyword.import"],
+      [" "],
+      ["alloc", "variable"],
+      [";", delimiter],
+      [" "],
+      ["unsafe", "keyword.modifier"],
+      [" "],
+      ["extern", "keyword.modifier"],
+      [" "],
+      ["{", bracket],
       ["}", bracket],
     ],
   },
@@ -213,7 +264,10 @@ const cases = [
       ["q", "function.macro"],
       ["!", special],
       ["(", bracket],
-      ['r#"字"#', "string"],
+      ["r", "string"],
+      ['#"', "punctuation.delimiter"],
+      ["字", "string"],
+      ['"#', "punctuation.delimiter"],
       [")", bracket],
       [";", delimiter],
       [" "],
@@ -239,7 +293,7 @@ const cases = [
       [">", bracket],
       [" "],
       ["{", bracket],
-      ["r#type", "property"],
+      ["r#type", "variable.member"],
       [":", delimiter],
       [" "],
       ["T", "type"],
@@ -443,11 +497,11 @@ test("The continuation capture spans the original CRLF and its trailing whitespa
   );
 });
 
-test("Never types and rest patterns capture the anonymous punctuation leaves", () => {
+test("Never types, rest patterns and struct updates capture the anonymous punctuation leaves", () => {
   const parser = new Parser();
   parser.setLanguage(rust);
   const root = parser.parse(
-    "type Never = !; fn f(x: T) { match x { [..] => 0 } }",
+    "type Never = !; fn f(x: T) { match x { [..] => 0 }; let y = S { a, ..x }; }",
   ).rootNode;
   assert.equal(root.hasError, false);
   const query = new Parser.Query(rust, rust.HIGHLIGHTS_QUERY);
@@ -459,6 +513,7 @@ test("Never types and rest patterns capture the anonymous punctuation leaves", (
     [
       ["!", "operator", 0],
       ["!", "type.builtin", 0],
+      ["..", "operator", 0],
       ["..", "operator", 0],
     ],
   );

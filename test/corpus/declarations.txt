@@ -80,9 +80,34 @@ A higher-ranked trait bound can be the target of a reference type
 type F = &'static for<'a> Fn(&'a T);
 ---
 (crate (item (type_alias name: (identifier) type: (reference_type lifetime: (lifetime_token)
-  type: (trait_object_type (for_lifetimes (generic_params (lifetime_param name: (lifetime_token))))
+  type: (trait_object_type (trait_bound (for_lifetimes (generic_params (lifetime_param name: (lifetime_token))))
     (type_path (type_path_segment (identifier) (type_path_fn (reference_type lifetime: (lifetime_token)
-      type: (type_path (type_path_segment (identifier))))))))))))
+      type: (type_path (type_path_segment (identifier)))))))))))))
+
+==================
+An optional trait bound belongs to its trait object with or without dyn
+==================
+type Pair = (?Sized, dyn ?Sized);
+---
+(crate (item (type_alias name: (identifier) type: (tuple_type
+  (trait_object_type (trait_bound (type_path (type_path_segment (identifier)))))
+  (trait_object_type (trait_bound (type_path (type_path_segment (identifier)))))))))
+
+==================
+A where predicate owns the higher-ranked binder before its bounded type
+==================
+fn f() where for<'a> F: Copy, for<'b> fn(&'b u8): Copy {}
+---
+(crate (item (function name: (identifier) (function_parameters)
+  (where_clause
+    (where_predicate (for_lifetimes (generic_params (lifetime_param name: (lifetime_token))))
+      (type_path (type_path_segment (identifier)))
+      (bounds (trait_bound (type_path (type_path_segment (identifier))))))
+    (where_predicate (for_lifetimes (generic_params (lifetime_param name: (lifetime_token))))
+      (bare_function_type (bare_function_param (reference_type lifetime: (lifetime_token)
+        type: (type_path (type_path_segment (identifier))))))
+      (bounds (trait_bound (type_path (type_path_segment (identifier)))))))
+  body: (block_expression))))
 
 ==================
 A lifetime cannot follow a positional type argument

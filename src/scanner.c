@@ -6,6 +6,8 @@
 typedef struct {
   bool brace_before_else;
   bool in_string;
+  bool in_char;
+  bool single_punctuation;
   uint8_t raw_hashes;
 } Scanner;
 
@@ -26,6 +28,18 @@ static void include_lookahead(TSLexer *lexer, bool at_token_end) {
   if (lexer->lookahead <= 127) return;
   if (at_token_end) lexer->mark_end(lexer);
   advance(lexer);
+}
+
+static bool emit(TSLexer *lexer, const bool *valid, int symbol) {
+  if (symbol < 0 || !valid[symbol]) return false;
+  lexer->result_symbol = (TSSymbol)symbol;
+  return true;
+}
+
+static bool emit_marked(TSLexer *lexer, const bool *valid, int symbol) {
+  if (!emit(lexer, valid, symbol)) return false;
+  include_lookahead(lexer, false);
+  return true;
 }
 
 static bool take(TSLexer *lexer, int32_t c) {
@@ -233,9 +247,9 @@ static int escape_part(TSLexer *lexer, int simple, bool mark_prefix) {
   if (unicode) {
     if (!is_scalar(value)) return -1;
     if (!take(lexer, '}')) {
-      // A string can retain the scalar and let the grammar report a missing brace.
-      if (!mark_prefix || (lexer->lookahead != '"' && !lexer->eof(lexer)))
-        return -1;
+      // The literal can retain the scalar and let the grammar report a missing brace.
+      int32_t quote = simple == CHAR_ESCAPE ? '\'' : '"';
+      if (lexer->lookahead != quote) return -1;
     }
   } else if (!byte && !c_string && value > 0x7f) return -1;
   if (byte) return BYTE_ESCAPE_PREFIX;
@@ -395,6 +409,26 @@ static bool skip_tree_atom(TSLexer *lexer) {
   return true;
 }
 
+static bool opening_angle(TSLexer *lexer) {
+  if (!take(lexer, '<') || lexer->lookahead == '-') return false;
+  take(lexer, '<');
+  return lexer->lookahead != '=';
+}
+
+static bool before_jump_angle(TSLexer *lexer) {
+  if (!skip_trivia(lexer)) return false;
+  if (
+    take(lexer, '\'') &&
+    (after_apostrophe(lexer) != LIFETIME_TOKEN || !skip_trivia(lexer))
+  )
+    return false;
+  return opening_angle(lexer);
+}
+
+static bool is_closer(int32_t c) {
+  return c == ')' || c == ']' || c == '}';
+}
+
 static int32_t closing_delimiter(int32_t open) {
   switch (open) {
     case '(':
@@ -432,7 +466,7 @@ nested_tree_start(TSLexer *lexer, int start_token, bool inside_enclosing_tree) {
         ++inner_depth;
         child_has_group = true;
       }
-    } else if (c == ')' || c == ']' || c == '}') {
+    } else if (is_closer(c)) {
       if (inner_depth) --inner_depth;
       else if (c == child_close) {
         if (--parent_count == 0) return start_token;
@@ -459,6 +493,100 @@ nested_tree_start(TSLexer *lexer, int start_token, bool inside_enclosing_tree) {
     advance(lexer);
   }
   return start_token;
+}
+
+// Reports whether a pattern and then a guard or `=>` follow a block-like match
+// arm value. Delimited tokens inside a type argument or macro invocation
+// can contain unrelated guards and arrows.
+static bool arm_follows(TSLexer *lexer) {
+  size_t depth = 0;
+  size_t tree = 0;
+  size_t angles = 0;
+  bool operand = false;
+  bool word = false;
+  bool bang = false;
+  for (;;) {
+    if (!skip_trivia(lexer) && !depth) return false;
+    if (lexer->eof(lexer)) return false;
+    int32_t c = lexer->lookahead;
+    bool opaque = (tree && depth >= tree) || (angles && depth);
+    if (closing_delimiter(c)) {
+      if (c == '{' && !depth && !angles && !operand && !bang) return false;
+      if (bang) tree = depth + 1;
+      ++depth;
+    } else if (is_closer(c)) {
+      if (!depth) return false;
+      if (--depth < tree) tree = 0;
+    } else if (!opaque && take(lexer, 'i')) {
+      if (take(lexer, 'f') && !xid_kind(lexer->lookahead))
+        return !depth && !angles && operand;
+      while (xid_kind(lexer->lookahead)) advance(lexer);
+      operand = word = true;
+      bang = false;
+      continue;
+    } else if (opaque || xid_kind(c) || c == '\'' || c == '"') {
+      if (!skip_tree_atom(lexer)) return false;
+      operand = true;
+      word = xid_kind(c) == 2;
+      bang = false;
+      continue;
+    } else if (take(lexer, '=')) {
+      if (lexer->lookahead == '>') return !depth && !angles;
+      operand = word = bang = false;
+      continue;
+    } else if (!angles && take(lexer, '!')) {
+      if (!word || lexer->lookahead == '=') return false;
+      bang = true;
+      operand = word = false;
+      continue;
+    } else if (take(lexer, '-')) {
+      take(lexer, '>');
+      operand = word = bang = false;
+      continue;
+    } else if (!depth) {
+      if (c == ';' || (c == ',' && !angles)) return false;
+      if (c == '<') {
+        if (operand && !angles) return false;
+        ++angles;
+      } else if (c == '>') {
+        if (!angles) return false;
+        --angles;
+        advance(lexer);
+        operand = true;
+        word = bang = false;
+        continue;
+      }
+    }
+    operand = is_closer(c);
+    word = bang = false;
+    advance(lexer);
+  }
+}
+
+// Reports whether the next match arm, rather than an operand of the
+// block-like arm value, starts after the trivia.
+static bool arm_ends(TSLexer *lexer) {
+  for (;;) {
+    while (whitespace(lexer->lookahead)) advance(lexer);
+    if (!take(lexer, '/')) break;
+    int kind = after_slash(lexer, false);
+    if (kind == OUTER_LINE_DOC || kind == OUTER_BLOCK_DOC) return true;
+    if (kind != LINE_COMMENT && kind != BLOCK_COMMENT) return false;
+  }
+  int32_t c = lexer->lookahead;
+  if (xid_kind(c) == 2) {
+    char word[4];
+    read_word(lexer, word, sizeof(word), 0);
+    return strcmp(word, "as") != 0;
+  }
+  if (take(lexer, '.')) return lexer->lookahead == '.' && arm_follows(lexer);
+  if (c == '<' || c == '-' || c == '&' || c == '|' || c == '(' || c == '[')
+    return arm_follows(lexer);
+  return (c >= '0' && c <= '9') ||
+    c == '\'' ||
+    c == '"' ||
+    c == '#' ||
+    c == ':';
 }
 
 static bool digits(TSLexer *lexer, int base) {
@@ -528,6 +656,32 @@ static int byte_literal_or_break(TSLexer *lexer, bool check_break) {
   return before_block(lexer) ? BREAK_BEFORE_BODY : -1;
 }
 
+// A closing angle can consume the first byte of >=, >> or >>=. Keep the
+// last byte separate if it could otherwise join the next punctuation token.
+static bool
+angle_punctuation(Scanner *state, TSLexer *lexer, const bool *valid) {
+  bool bounded = state && state->single_punctuation;
+  bool greater = lexer->lookahead == '>';
+  advance(lexer);
+  lexer->mark_end(lexer);
+  int kind = greater ? GREATER_THAN : EQUALS;
+  if (!bounded) {
+    if (greater && take(lexer, '>'))
+      kind = take(lexer, '=') ? SHIFT_RIGHT_ASSIGN : SHIFT_RIGHT;
+    else if (take(lexer, '=')) kind = greater ? GREATER_EQUAL : EQUAL_EQUAL;
+    else if (!greater && take(lexer, '>')) kind = FAT_ARROW;
+  }
+  if (greater && !valid[kind] && valid[GREATER_THAN]) {
+    if (state) state->single_punctuation = kind != SHIFT_RIGHT_ASSIGN;
+    lexer->result_symbol = GREATER_THAN;
+    return true;
+  }
+  lexer->mark_end(lexer);
+  if (!emit(lexer, valid, kind)) return false;
+  if (state) state->single_punctuation = false;
+  return true;
+}
+
 void *tree_sitter_rust_external_scanner_create(void) {
   return ts_calloc(1, sizeof(Scanner));
 }
@@ -538,7 +692,10 @@ unsigned
 tree_sitter_rust_external_scanner_serialize(void *payload, char *buffer) {
   const Scanner *state = payload;
   if (!state) return 0;
-  buffer[0] = (char)(state->brace_before_else | (state->in_string << 1));
+  buffer[0] = (char)(state->brace_before_else |
+    (state->in_string << 1) |
+    (state->in_char << 2) |
+    (state->single_punctuation << 3));
   if (!state->raw_hashes) return buffer[0] != 0;
   buffer[1] = (char)state->raw_hashes;
   return 2;
@@ -552,6 +709,8 @@ void tree_sitter_rust_external_scanner_deserialize(
   if (!state) return;
   state->brace_before_else = length && (buffer[0] & 1);
   state->in_string = length && (buffer[0] & 2);
+  state->in_char = length && (buffer[0] & 4);
+  state->single_punctuation = length && (buffer[0] & 8);
   state->raw_hashes = length > 1 ? (uint8_t)buffer[1] : 0;
 }
 
@@ -562,59 +721,6 @@ bool tree_sitter_rust_external_scanner_scan(
 ) {
   Scanner *state = payload;
   const bool recovering = valid[ERROR_SENTINEL];
-  if ((valid[FILE_START] || valid[SHEBANG_START]) && !recovering) {
-    lexer->mark_end(lexer);
-    int start = is_shebang(lexer) ? SHEBANG_START : FILE_START;
-    if (!valid[start]) return false;
-    include_lookahead(lexer, false);
-    lexer->result_symbol = (TSSymbol)start;
-    return true;
-  }
-  if (valid[SHEBANG_LINE] && !recovering) {
-    if (!take(lexer, '#') || !take(lexer, '!')) return false;
-    while (has_character(lexer) && !take(lexer, '\n')) advance(lexer);
-    lexer->result_symbol = SHEBANG_LINE;
-    return true;
-  }
-  if (valid[WORD_END] && !recovering) {
-    if (prefix_delimiter(lexer->lookahead)) return false;
-    if (state) state->brace_before_else = false;
-    include_lookahead(lexer, true);
-    lexer->result_symbol = WORD_END;
-    return true;
-  }
-  if (valid[RANGE_END_START] && !recovering) {
-    if (before_block(lexer)) return false;
-    include_lookahead(lexer, false);
-    lexer->result_symbol = RANGE_END_START;
-    return true;
-  }
-  if (!recovering && (valid[RAW_OPEN_HASHES] || valid[RAW_OPEN_QUOTE])) {
-    int hashes = raw_hash_count(lexer);
-    if (hashes < 0 || lexer->lookahead != '"') return false;
-    int part = hashes ? RAW_OPEN_HASHES : RAW_OPEN_QUOTE;
-    if (!valid[part]) return false;
-    if (!hashes) advance(lexer);
-    if (state) state->raw_hashes = (uint8_t)hashes;
-    lexer->result_symbol = (TSSymbol)part;
-    return true;
-  }
-  if (valid[RAW_CLOSE_QUOTE] && !recovering) {
-    int content = RAW_STRING_CONTENT;
-    if (valid[RAW_BYTE_STRING_CONTENT]) content = RAW_BYTE_STRING_CONTENT;
-    if (valid[RAW_C_STRING_CONTENT]) content = RAW_C_STRING_CONTENT;
-    int part = raw_part(lexer, state ? state->raw_hashes : 0, content, true);
-    if (part < 0 || !valid[part]) return false;
-    lexer->result_symbol = (TSSymbol)part;
-    return true;
-  }
-  if (valid[RAW_CLOSE_HASHES] && !recovering) {
-    if (!state || !state->raw_hashes || !take_hashes(lexer, state->raw_hashes))
-      return false;
-    state->raw_hashes = 0;
-    lexer->result_symbol = RAW_CLOSE_HASHES;
-    return true;
-  }
   if (
     valid[STRING_CLOSE_QUOTE] && (!recovering || (state && state->in_string))
   ) {
@@ -626,75 +732,128 @@ bool tree_sitter_rust_external_scanner_scan(
     // Skipping trivia during recovery could hide an illegal string character.
     if (recovering) return false;
   }
-  if (valid[CHAR_QUOTE] && !recovering) {
+  if (valid[CHAR_QUOTE] && (!recovering || (state && state->in_char))) {
     if (!take(lexer, '\'')) return false;
+    if (state) state->in_char = false;
     lexer->result_symbol = CHAR_QUOTE;
     return true;
   }
-  if (!recovering && valid[ESCAPE_OPEN_BRACE] && take(lexer, '{')) {
-    lexer->result_symbol = ESCAPE_OPEN_BRACE;
-    return true;
-  }
-  if (!recovering && valid[ESCAPE_CLOSE_BRACE]) {
-    if (!take(lexer, '}')) return false;
-    lexer->result_symbol = ESCAPE_CLOSE_BRACE;
-    return true;
-  }
-  if (
-    !recovering && (valid[HEX_ESCAPE_DIGITS] || valid[UNICODE_ESCAPE_DIGITS])
-  ) {
-    bool unicode = valid[UNICODE_ESCAPE_DIGITS];
-    if (escape_digits(lexer, unicode) < 0) return false;
-    lexer->result_symbol = unicode ? UNICODE_ESCAPE_DIGITS : HEX_ESCAPE_DIGITS;
-    return true;
-  }
-  if (!recovering && (valid[CHAR_CONTENT] || valid[BYTE_CONTENT])) {
-    int part = character_part(lexer, valid[BYTE_CONTENT], true);
-    if (part < 0 || !valid[part]) return false;
-    lexer->result_symbol = (TSSymbol)part;
-    return true;
-  }
-  if (
-    !recovering &&
-    (valid[STRING_CONTENT] ||
+  if (!recovering) {
+    if (valid[FILE_START] || valid[SHEBANG_START]) {
+      lexer->mark_end(lexer);
+      int start = is_shebang(lexer) ? SHEBANG_START : FILE_START;
+      return emit_marked(lexer, valid, start);
+    }
+    if (valid[SHEBANG_LINE]) {
+      if (!take(lexer, '#') || !take(lexer, '!')) return false;
+      while (has_character(lexer) && !take(lexer, '\n')) advance(lexer);
+      lexer->result_symbol = SHEBANG_LINE;
+      return true;
+    }
+    if (valid[WORD_END] || valid[JUMP_ANGLE_END]) {
+      if (prefix_delimiter(lexer->lookahead)) return false;
+      if (state) state->brace_before_else = false;
+      lexer->mark_end(lexer);
+      int end = valid[JUMP_ANGLE_END] && before_jump_angle(lexer)
+        ? JUMP_ANGLE_END
+        : WORD_END;
+      return emit_marked(lexer, valid, end);
+    }
+    if (valid[RANGE_END_START] || valid[RANGE_ANGLE_END]) {
+      lexer->mark_end(lexer);
+      bool trivia = skip_trivia(lexer);
+      if (trivia && lexer->lookahead == '{') return false;
+      int start = trivia && valid[RANGE_ANGLE_END] && opening_angle(lexer)
+        ? RANGE_ANGLE_END
+        : RANGE_END_START;
+      return emit_marked(lexer, valid, start);
+    }
+    if (valid[RAW_OPEN_HASHES] || valid[RAW_OPEN_QUOTE]) {
+      int hashes = raw_hash_count(lexer);
+      if (hashes < 0 || lexer->lookahead != '"') return false;
+      if (!emit(lexer, valid, hashes ? RAW_OPEN_HASHES : RAW_OPEN_QUOTE))
+        return false;
+      if (!hashes) advance(lexer);
+      if (state) state->raw_hashes = (uint8_t)hashes;
+      return true;
+    }
+    if (valid[RAW_CLOSE_QUOTE]) {
+      int content = RAW_STRING_CONTENT;
+      if (valid[RAW_BYTE_STRING_CONTENT]) content = RAW_BYTE_STRING_CONTENT;
+      if (valid[RAW_C_STRING_CONTENT]) content = RAW_C_STRING_CONTENT;
+      unsigned hashes = state ? state->raw_hashes : 0;
+      return emit(lexer, valid, raw_part(lexer, hashes, content, true));
+    }
+    if (valid[RAW_CLOSE_HASHES]) {
+      if (
+        !state || !state->raw_hashes || !take_hashes(lexer, state->raw_hashes)
+      )
+        return false;
+      state->raw_hashes = 0;
+      lexer->result_symbol = RAW_CLOSE_HASHES;
+      return true;
+    }
+    if (valid[ESCAPE_OPEN_BRACE] && take(lexer, '{')) {
+      lexer->result_symbol = ESCAPE_OPEN_BRACE;
+      return true;
+    }
+    if (valid[ESCAPE_CLOSE_BRACE]) {
+      if (!take(lexer, '}')) return false;
+      lexer->result_symbol = ESCAPE_CLOSE_BRACE;
+      return true;
+    }
+    if (valid[HEX_ESCAPE_DIGITS] || valid[UNICODE_ESCAPE_DIGITS]) {
+      bool unicode = valid[UNICODE_ESCAPE_DIGITS];
+      if (escape_digits(lexer, unicode) < 0) return false;
+      lexer->result_symbol =
+        unicode ? UNICODE_ESCAPE_DIGITS : HEX_ESCAPE_DIGITS;
+      return true;
+    }
+    if (valid[CHAR_CONTENT] || valid[BYTE_CONTENT]) {
+      int part = character_part(lexer, valid[BYTE_CONTENT], true);
+      return emit(lexer, valid, part);
+    }
+    if (
+      valid[STRING_CONTENT] ||
       valid[BYTE_STRING_CONTENT] ||
-      valid[C_STRING_CONTENT])
-  ) {
-    int part =
-      string_part(lexer, valid[BYTE_STRING_CONTENT], valid[C_STRING_CONTENT]);
-    if (part < 0 || !valid[part]) return false;
-    lexer->result_symbol = (TSSymbol)part;
-    return true;
-  }
-  if (
-    !recovering &&
-    valid[DECIMAL_DIGITS] &&
-    (digit_value(lexer->lookahead) < 10 || lexer->lookahead == '_')
-  ) {
-    if (!digits(lexer, 10)) return false;
-    lexer->result_symbol = DECIMAL_DIGITS;
-    return true;
-  }
-  if (
-    valid[EXPONENT_MARKER] &&
-    !recovering &&
-    (take(lexer, 'e') || take(lexer, 'E'))
-  ) {
-    lexer->result_symbol = EXPONENT_MARKER;
-    return true;
-  }
-  if (valid[LITERAL_END] && !recovering && xid_kind(lexer->lookahead) != 2) {
-    include_lookahead(lexer, true);
-    lexer->result_symbol = LITERAL_END;
-    return true;
-  }
-  if (valid[LITERAL_SUFFIX] && !recovering) {
-    if (xid_kind(lexer->lookahead) != 2) return false;
-    if (take(lexer, '_') && !xid_kind(lexer->lookahead)) return false;
-    while (xid_kind(lexer->lookahead)) advance(lexer);
-    include_lookahead(lexer, true);
-    lexer->result_symbol = LITERAL_SUFFIX;
-    return true;
+      valid[C_STRING_CONTENT]
+    ) {
+      int part =
+        string_part(lexer, valid[BYTE_STRING_CONTENT], valid[C_STRING_CONTENT]);
+      return emit(lexer, valid, part);
+    }
+    if (
+      valid[DECIMAL_DIGITS] &&
+      (digit_value(lexer->lookahead) < 10 || lexer->lookahead == '_')
+    ) {
+      if (!digits(lexer, 10)) return false;
+      lexer->result_symbol = DECIMAL_DIGITS;
+      return true;
+    }
+    if (valid[EXPONENT_MARKER] && (take(lexer, 'e') || take(lexer, 'E'))) {
+      lexer->result_symbol = EXPONENT_MARKER;
+      return true;
+    }
+    if (valid[LITERAL_END] && xid_kind(lexer->lookahead) != 2) {
+      include_lookahead(lexer, true);
+      lexer->result_symbol = LITERAL_END;
+      return true;
+    }
+    if (valid[LITERAL_SUFFIX]) {
+      if (xid_kind(lexer->lookahead) != 2) return false;
+      if (take(lexer, '_') && !xid_kind(lexer->lookahead)) return false;
+      while (xid_kind(lexer->lookahead)) advance(lexer);
+      include_lookahead(lexer, true);
+      lexer->result_symbol = LITERAL_SUFFIX;
+      return true;
+    }
+    // The zero-width token right after the value keeps the lookahead of the
+    // decision on the value, so an edit there reparses the arm.
+    if (valid[ARM_END] && (!state || !state->brace_before_else)) {
+      lexer->mark_end(lexer);
+      int end = arm_ends(lexer) ? ARM_END : ARM_CONTINUE;
+      return emit_marked(lexer, valid, end);
+    }
   }
   while (whitespace(lexer->lookahead)) lexer->advance(lexer, true);
   int kind;
@@ -703,18 +862,16 @@ bool tree_sitter_rust_external_scanner_scan(
     (valid[NESTED_IN_PAREN] ||
       valid[NESTED_IN_BRACKET] ||
       valid[NESTED_IN_BRACE]) &&
-    (lexer->lookahead == '(' ||
-      lexer->lookahead == '[' ||
-      lexer->lookahead == '{')
+    closing_delimiter(lexer->lookahead)
   ) {
     kind = valid[NESTED_IN_PAREN] ? NESTED_IN_PAREN
       : valid[NESTED_IN_BRACKET]  ? NESTED_IN_BRACKET
                                   : NESTED_IN_BRACE;
     kind = nested_tree_start(lexer, kind, !valid[ENCLOSING_TREE_START]);
-    if (kind < 0) return false;
-    lexer->result_symbol = (TSSymbol)kind;
-    return true;
+    return emit(lexer, valid, kind);
   }
+  if (lexer->lookahead == '>' || lexer->lookahead == '=')
+    return angle_punctuation(state, lexer, valid);
   if ((valid[GENERIC_ARGS_START] || valid[LESS_THAN]) && take(lexer, '<')) {
     lexer->mark_end(lexer);
     bool shift = take(lexer, '<');
@@ -746,9 +903,7 @@ bool tree_sitter_rust_external_scanner_scan(
     )
       item = false;
     if (state) state->brace_before_else = before_else && else_word(lexer);
-    include_lookahead(lexer, false);
-    lexer->result_symbol = item ? MACRO_ITEM_CLOSE : RBRACE;
-    return true;
+    return emit_marked(lexer, valid, item ? MACRO_ITEM_CLOSE : RBRACE);
   }
   if (
     valid[LET_ELSE] &&
@@ -758,6 +913,19 @@ bool tree_sitter_rust_external_scanner_scan(
     if (!else_word(lexer)) return false;
     lexer->mark_end(lexer);
     kind = LET_ELSE;
+  } else if (valid[RANGE_DOTS] && take(lexer, '.')) {
+    if (!take(lexer, '.') || lexer->lookahead == '.' || lexer->lookahead == '=')
+      return false;
+    lexer->mark_end(lexer);
+    kind = RANGE_DOTS;
+  } else if (valid[COLON] && take(lexer, ':')) {
+    if (lexer->lookahead == ':') return false;
+    lexer->mark_end(lexer);
+    kind = COLON;
+  } else if (valid[BANG] && !recovering && take(lexer, '!')) {
+    if (lexer->lookahead == '=') return false;
+    lexer->mark_end(lexer);
+    kind = BANG;
   } else if (take(lexer, '/')) {
     kind = after_slash(lexer, true);
     if (kind != LINE_COMMENT) lexer->mark_end(lexer);
@@ -798,20 +966,20 @@ bool tree_sitter_rust_external_scanner_scan(
     else if (take(lexer, '"')) kind = string_start(lexer, C_STRING_START);
     else return false;
   } else return false;
-  if (kind < 0 || !valid[kind]) return false;
+  if (!emit(lexer, valid, kind)) return false;
   include_lookahead(lexer, kind == NUMERIC_FIELD_NAME || kind == TUPLE_INDEX);
+  if (!state) return true;
   if (
-    state &&
-    (kind == STRING_START ||
-      kind == BYTE_STRING_START ||
-      kind == C_STRING_START ||
-      kind == MACRO_STRING_START ||
-      kind == MACRO_BYTE_STRING_START ||
-      kind == MACRO_C_STRING_START)
+    kind == STRING_START ||
+    kind == BYTE_STRING_START ||
+    kind == C_STRING_START ||
+    kind == MACRO_STRING_START ||
+    kind == MACRO_BYTE_STRING_START ||
+    kind == MACRO_C_STRING_START
   )
     state->in_string = true;
-  if (state && kind != LINE_COMMENT && kind != BLOCK_COMMENT)
+  if (kind == CHAR_START || kind == BYTE_START) state->in_char = true;
+  if (kind != LINE_COMMENT && kind != BLOCK_COMMENT)
     state->brace_before_else = false;
-  lexer->result_symbol = (TSSymbol)kind;
   return true;
 }

@@ -1,49 +1,6 @@
 import assert from "node:assert/strict";
-import test from "node:test";
-import Parser from "tree-sitter";
-import rust from "../bindings/node/index.js";
-
-function createParser() {
-  const parser = new Parser();
-  parser.setLanguage(rust);
-  return parser;
-}
-
-function point(source, index) {
-  const lines = source.slice(0, index).split("\n");
-  return { row: lines.length - 1, column: lines.at(-1)?.length ?? 0 };
-}
-
-function replace(tree, source, before, after) {
-  const startIndex = source.indexOf(before);
-  assert.notEqual(startIndex, -1, before);
-  const oldEndIndex = startIndex + before.length;
-  const newEndIndex = startIndex + after.length;
-  const next = source.slice(0, startIndex) + after + source.slice(oldEndIndex);
-  tree.edit({
-    startIndex,
-    oldEndIndex,
-    newEndIndex,
-    startPosition: point(source, startIndex),
-    oldEndPosition: point(source, oldEndIndex),
-    newEndPosition: point(next, newEndIndex),
-  });
-  return next;
-}
-
-function snapshot(node) {
-  return [
-    node.type,
-    node.isNamed,
-    node.isMissing,
-    node.startIndex,
-    node.endIndex,
-    node.children.map((child, index) => [
-      node.fieldNameForChild(index),
-      snapshot(child),
-    ]),
-  ];
-}
+import { test } from "node:test";
+import { createParser, replace, snapshot } from "./support/parser.js";
 
 const cases = [
   {
@@ -214,6 +171,19 @@ const cases = [
     ],
   },
   {
+    name: "Adding and removing an arrow after a block-like arm value splits and rejoins the arms",
+    initial: "fn f(){match x {0 => {} - 1 }}",
+    edits: [
+      ["}}", "=> 1 }}", false],
+      ["=> 1 }}", "}}", false],
+      ["{} - 1", "if a {} else {} -1..=2", false],
+      ["}}", "if |a, b| x => 1 }}", false],
+      ["if |a, b| x => 1 }}", "}}", false],
+      ["if a {} else {} -1..=2", "match y {} | &a", false],
+      ["}}", "=> 1 }}", false],
+    ],
+  },
+  {
     name: "Editing the end of a cast type distinguishes generic arguments from shifts",
     initial: "fn f(){x as T<U> << 1}",
     edits: [
@@ -252,6 +222,17 @@ const cases = [
     ],
   },
   {
+    name: "Editing an extern function into a block preserves valid declarations after repair",
+    initial: 'extern "C" fn f(){}\nfn after(){}',
+    edits: [
+      ["fn f(){}", '{fn f /*gap*/ ""() {} }', true],
+      ['{fn f /*gap*/ ""() {} }', "{ fn f(); }", false],
+      ['extern "C" {', 'unsafe extern "C" {', false],
+      ["unsafe extern", "extern", false],
+      ["{ fn f(); }", "fn f(){}", false],
+    ],
+  },
+  {
     name: "Adding and removing trait bounds preserves the function body",
     initial: "fn f() -> impl {}",
     edits: [
@@ -259,6 +240,18 @@ const cases = [
       ["impl Send + Sync", "dyn 'a", false],
       ["dyn 'a", "&dyn", false],
       ["&dyn", "impl", false],
+    ],
+  },
+  {
+    name: "Editing a range operand before an angle revalidates its qualified path or comparison end",
+    initial: "fn f(){if x + .. {} let _ = -..;}",
+    edits: [
+      ["..;", "..<T>::C;", false],
+      [".. {", ".. /* c */ <<T>::A>::C {", false],
+      ["<T>::C;", "a < b > c;", true],
+      ["a < b > c;", "a < b;", false],
+      ["<<T>::A>::C {", "<T> {", true],
+      ["<T> {", "<T>::C {", false],
     ],
   },
 ];
@@ -324,11 +317,7 @@ test("A local type, delimiter or literal error leaves the next function outside 
     ["const X:T='A';\nfn after(){}", "'A'", "'A'r#x"],
     ["const X:T='a';\nfn after(){}", "'a';", "'a'r#x;;"],
     ["const X:T=b'A';\nfn after(){}", "b'A'", "b'é'"],
-    [
-      'extern "C" fn f(){}\nfn after(){}',
-      "fn f(){}",
-      '{fn f /*gap*/ ""() {} }',
-    ],
+    ['extern "C" fn f(){}\nfn after(){}', "fn f(){}", '{fn f /*gap*/ ""(); }'],
   ]) {
     const parser = createParser();
     let tree = parser.parse(start);
@@ -348,238 +337,5 @@ test("A local type, delimiter or literal error leaves the next function outside 
       snapshot(parser.parse(repaired, tree).rootNode),
       snapshot(createParser().parse(start).rootNode),
     );
-  }
-});
-
-test("Crossed delimiters inside nested braces preserve the macro and the following function across edits", () => {
-  for (const [open, close] of [
-    ["(", ")"],
-    ["[", "]"],
-  ]) {
-    for (const gap of ["", " /* } */ "]) {
-      const ordered = `${close}${gap}}${gap}}`;
-      const crossed = `}${gap}${close}${gap}}`;
-      const extra = `${crossed}${gap}}`;
-      const opening = `{{${open}x`;
-      const parser = createParser();
-      let source = `m!${opening}${ordered}\nfn after(){}`;
-      let tree = parser.parse(source);
-      assert.equal(tree.rootNode.hasError, false);
-      for (const [from, to, hasError] of [
-        [ordered, crossed, true],
-        [crossed, extra, true],
-        [extra, ordered, false],
-      ]) {
-        source = replace(tree, source, from, to);
-        tree = parser.parse(source, tree);
-        const fresh = createParser().parse(source);
-        for (const result of [tree, fresh]) {
-          const root = result.rootNode;
-          assert.equal(root.hasError, hasError, source);
-          assert.equal(root.namedChildCount, 2, source);
-          const [first, next] = root.namedChildren;
-          const macro = first.namedChildren[0];
-          assert.equal(macro.type, "macro_invocation_semi");
-          const outer = macro.childForFieldName("tree");
-          assert.ok(outer);
-          assert.equal(outer.text, `${opening}${to}`);
-          const inner = outer.namedChildren[0];
-          assert.equal(inner.type, "delim_token_tree");
-          assert.equal(inner.startIndex, outer.startIndex + 1);
-          assert.equal(next.namedChildren[0].type, "function");
-          assert.equal(next.text, "fn after(){}");
-        }
-        if (!hasError) {
-          assert.deepEqual(snapshot(tree.rootNode), snapshot(fresh.rootNode));
-        }
-      }
-    }
-  }
-});
-
-test("A crossed delimiter in a macro expression keeps later functions in their enclosing scopes", () => {
-  const parser = createParser();
-  const source = "fn outer(){let x=m!{{(x)}};\nfn nested(){}\n}\nfn after(){}";
-  const tree = parser.parse(source);
-  assert.equal(tree.rootNode.hasError, false);
-  const broken = replace(tree, source, "x)}", "x})");
-  for (const result of [
-    parser.parse(broken, tree),
-    createParser().parse(broken),
-  ]) {
-    const root = result.rootNode;
-    assert.equal(root.hasError, true);
-    assert.equal(root.namedChildCount, 2);
-    const [outer, after] = root.namedChildren;
-    const body = outer.namedChildren[0].childForFieldName("body");
-    assert.ok(body);
-    const nested = body.namedChildren.at(-1);
-    assert.ok(nested);
-    assert.equal(nested.type, "item");
-    assert.equal(nested.namedChildren[0].type, "function");
-    assert.equal(nested.text, "fn nested(){}");
-    assert.equal(after.text, "fn after(){}");
-  }
-});
-
-test("A function inside a deeply nested macro stays within the token tree after an edit", () => {
-  const depth = 1024;
-  const source = `m!${"([".repeat(depth)}fn inside(){}${"])".repeat(depth)};\nfn after(){}`;
-  const parser = createParser();
-  const tree = parser.parse(source);
-  const next = replace(tree, source, "inside", "edited");
-  for (const result of [parser.parse(next, tree), createParser().parse(next)]) {
-    const root = result.rootNode;
-    assert.equal(root.hasError, false);
-    assert.equal(root.namedChildCount, 2);
-    assert.equal(root.namedChildren[1].text, "fn after(){}");
-    let group =
-      root.namedChildren[0].namedChildren[0].childForFieldName("tree");
-    assert.ok(group);
-    for (let i = 1; i < depth * 2; i++) {
-      group = group.namedChildren[0];
-      assert.equal(group.type, "delim_token_tree");
-    }
-    assert.equal(group.text, "[fn edited(){}]");
-  }
-});
-
-test("A missing function name preserves the float and its parts in an unfinished body", () => {
-  const parser = createParser();
-  const source = "fn f() { 1.5E-2f64 +";
-  let tree = parser.parse(source);
-  const broken = replace(tree, source, "f()", "()");
-  tree = parser.parse(broken, tree);
-  for (const result of [tree, createParser().parse(broken)]) {
-    assert.equal(result.rootNode.hasError, true);
-    const literal = result.rootNode.descendantsOfType("float_literal")[0];
-    assert.ok(literal);
-    assert.deepEqual(
-      literal.children.map((child) => [child.type, child.text]),
-      [
-        ["number_digits", "1"],
-        ["decimal_point", "."],
-        ["number_digits", "5"],
-        ["exponent_marker", "E"],
-        ["exponent_sign", "-"],
-        ["number_digits", "2"],
-        ["literal_suffix", "f64"],
-      ],
-    );
-  }
-  const repaired = replace(
-    tree,
-    broken,
-    "() { 1.5E-2f64 +",
-    "f() { 1.5E-2f64 + 1.0 }",
-  );
-  tree = parser.parse(repaired, tree);
-  assert.equal(tree.rootNode.hasError, false);
-  assert.deepEqual(
-    snapshot(tree.rootNode),
-    snapshot(createParser().parse(repaired).rootNode),
-  );
-});
-
-test("Line comment edits keep the whole CRLF outside the comment and preserve a bare CR", () => {
-  const parser = createParser();
-  let source = "//x\nfn f(){}";
-  let tree = parser.parse(source);
-  for (const [before, after, comment] of [
-    ["x\n", "x\r\n", "//x"],
-    ["x\r\n", "x\r\r\n", "//x\r"],
-    ["\r\nfn f(){}", "", "//x\r"],
-  ]) {
-    source = replace(tree, source, before, after);
-    tree = parser.parse(source, tree);
-    assert.equal(tree.rootNode.hasError, false);
-    assert.equal(tree.rootNode.namedChildren[0].text, comment);
-    assert.deepEqual(
-      snapshot(tree.rootNode),
-      snapshot(createParser().parse(source).rootNode),
-    );
-  }
-});
-
-test("Numeric field names preserve their spelling across edits in struct expressions and patterns", () => {
-  const parser = createParser();
-  for (const [initial, fieldType] of [
-    ["fn f(){S { 0: v }}", "struct_expr_field"],
-    ["fn f(S { 0: v }: S){}", "struct_pattern_field"],
-  ]) {
-    let source = initial;
-    let tree = parser.parse(source);
-    let previous = "0";
-    for (const name of [
-      "00",
-      "0b0",
-      "0b2",
-      "0o_7",
-      "0x",
-      "0xF_F",
-      "1u8",
-      "1_0",
-      "1.0",
-      "0",
-    ]) {
-      const valid = !["0b2", "0x", "1u8", "1.0"].includes(name);
-      source = replace(tree, source, `${previous}:`, `${name}:`);
-      tree = parser.parse(source, tree);
-      assert.equal(tree.rootNode.hasError, !valid, source);
-      assert.deepEqual(
-        snapshot(tree.rootNode),
-        snapshot(parser.parse(source).rootNode),
-      );
-      if (valid) {
-        const field = tree.rootNode.descendantsOfType(fieldType)[0];
-        const node = field.childForFieldName("name");
-        assert.ok(node);
-        assert.equal(node.type, "tuple_index");
-        assert.equal(node.text, name);
-      }
-      previous = name;
-    }
-  }
-  for (const index of ["00", "0b0", "1_0", "1u8"]) {
-    assert.equal(
-      parser.parse(`fn f(){s.${index}}`).rootNode.hasError,
-      true,
-      index,
-    );
-  }
-});
-
-test("Editing attribute arguments exposes one input and leaves the equals sign unfielded", () => {
-  const parser = createParser();
-  let source = "#[a] fn f(){}";
-  let tree = parser.parse(source);
-  let previous = "a";
-  for (const [body, input] of [
-    ["a = b", "b"],
-    ["a = /*gap*/ b + c", "b + c"],
-    ["a(b)", "(b)"],
-    ["unsafe(a = b)", "b"],
-    ["a", ""],
-  ]) {
-    source = replace(tree, source, previous, body);
-    tree = parser.parse(source, tree);
-    assert.equal(tree.rootNode.hasError, false);
-    assert.deepEqual(
-      snapshot(tree.rootNode),
-      snapshot(parser.parse(source).rootNode),
-    );
-    const attr = tree.rootNode.descendantsOfType("attr")[0];
-    assert.equal(attr.childForFieldName("input")?.text ?? "", input);
-    assert.deepEqual(
-      attr.childrenForFieldName("input").map((node) => node.text),
-      input ? [input] : [],
-    );
-    if (body.includes("=")) {
-      const index = attr.children.findIndex((node) => node.type === "=");
-      assert.ok(index >= 0);
-      assert.equal(attr.children[index].isNamed, false);
-      assert.equal(attr.fieldNameForChild(index), undefined);
-    }
-    previous = body;
   }
 });

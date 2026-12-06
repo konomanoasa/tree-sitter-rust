@@ -73,6 +73,33 @@ fn f(){(&.., a + ..=b * c, .. ..n)}
       end: (path_expression (path_in_expression (path_expr_segment (identifier)))))))))))
 
 ==================
+A range operand followed by an angle takes a qualified path as its end
+==================
+fn f(){ if x + ..<T>::C {} let _ = -.. /* c */ <<T>::A>::B; }
+---
+(crate (item (function name: (identifier) (function_parameters) body: (block_expression
+  (expression_statement (if_expression
+    condition: (conditions (arithmetic_or_logical_expression
+      left: (path_expression (path_in_expression (path_expr_segment (identifier))))
+      right: (range_expression end: (path_expression (qualified_path_in_expression
+        (qualified_path_type type: (type_path (type_path_segment (identifier))))
+        (path_expr_segment (identifier)))))))
+    consequence: (block_expression)))
+  (let_statement pattern: (wildcard_pattern) value: (negation_expression
+    value: (range_expression (block_comment) end: (path_expression (qualified_path_in_expression
+      (qualified_path_type type: (qualified_type_path
+        (qualified_path_type type: (type_path (type_path_segment (identifier))))
+        (type_path_segment (identifier))))
+      (path_expr_segment (identifier)))))))))))
+
+==================
+A comparison chain in the end of a range operand requires parentheses
+:error
+==================
+fn f() { x + ..a < b > c }
+---
+
+==================
 A lazy boolean let-else initializer requires grouping
 :error
 ==================
@@ -212,11 +239,56 @@ fn f(){for _ in 1..= /*gap*/ {} {}}
 ---
 
 ==================
-A match arm starting with a block ends before a binary operator
-:error
+Match arms can add to a block value before a comma or at the end
 ==================
-fn f(){match x { _ => {1} + 2, }}
+fn f(){match x { 0 => {1} + 2, _ => {} + 1 }}
 ---
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (expression_statement
+          (match_expression
+            value: (path_expression (path_in_expression (path_expr_segment (identifier))))
+            (match_arm
+              pattern: (pattern (literal_pattern (literal_expression (integer_literal (number_digits)))))
+              value: (arithmetic_or_logical_expression
+                left: (block_expression value: (literal_expression (integer_literal (number_digits))))
+                right: (literal_expression (integer_literal (number_digits)))))
+            (match_arm
+              pattern: (pattern (wildcard_pattern))
+              value: (arithmetic_or_logical_expression
+                left: (block_expression)
+                right: (literal_expression (integer_literal (number_digits)))))))))))
+
+==================
+A block arm can precede negative, grouped and slice patterns without commas
+==================
+fn f(){match x { 0 => {} -1 => {} (a) => {} [b] => b }}
+---
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (expression_statement
+          (match_expression
+            value: (path_expression (path_in_expression (path_expr_segment (identifier))))
+            (match_arm
+              pattern: (pattern (literal_pattern (literal_expression (integer_literal (number_digits)))))
+              value: (block_expression))
+            (match_arm
+              pattern: (pattern (literal_pattern (literal_expression (integer_literal (number_digits)))))
+              value: (block_expression))
+            (match_arm
+              pattern: (pattern (grouped_pattern (pattern (identifier_pattern name: (identifier)))))
+              value: (block_expression))
+            (match_arm
+              pattern: (pattern (slice_pattern (pattern (identifier_pattern name: (identifier)))))
+              value: (path_expression (path_in_expression (path_expr_segment (identifier)))))))))))
 
 ==================
 Postfix operators on the result of a cast require grouping

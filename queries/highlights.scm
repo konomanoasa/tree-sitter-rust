@@ -55,9 +55,10 @@
 
 [
   "\""
-  (string_content)
   (raw_string_hashes)
-] @string
+] @punctuation.delimiter
+
+(string_content) @string
 
 (string_literal
   (literal_suffix) @string)
@@ -105,7 +106,33 @@
   "true"
 ] @boolean
 
-(lifetime_token) @label
+[
+  (bounds
+    (lifetime_token) @attribute)
+  (generic_args
+    (lifetime_token) @attribute)
+  (lifetime_bounds
+    (lifetime_token) @attribute)
+  (lifetime_param
+    (lifetime_token) @attribute)
+  (reference_type
+    (lifetime_token) @attribute)
+  (self_param
+    (lifetime_token) @attribute)
+  (use_bound
+    (lifetime_token) @attribute)
+  (where_predicate
+    (lifetime_token) @attribute)
+]
+
+[
+  (break_expression
+    (lifetime_token) @label)
+  (continue_expression
+    (lifetime_token) @label)
+  (loop_label
+    (lifetime_token) @label)
+]
 
 [
   "("
@@ -244,6 +271,12 @@
 ] @module.builtin
 
 "_" @character.special
+
+(extern_crate
+  [
+    "extern"
+    "crate"
+  ] @keyword.import)
 
 (loop_expression
   "for" @keyword.repeat)
@@ -419,25 +452,25 @@
   name: [
     (identifier)
     (raw_identifier)
-  ] @property)
+  ] @variable.member)
 
 (struct_expr_field
   name: [
     (identifier)
     (raw_identifier)
-  ] @property)
+  ] @variable.member)
 
 (struct_pattern_field
   name: [
     (identifier)
     (raw_identifier)
-  ] @property)
+  ] @variable.member)
 
 (field_expression
   name: [
     (identifier)
     (raw_identifier)
-  ] @property)
+  ] @variable.member)
 
 (call_expression
   function: (path_expression

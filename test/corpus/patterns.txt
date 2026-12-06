@@ -26,6 +26,49 @@ fn f() { let (&(0..=5), [(..2), 3..=4]) = v; }
     value: (path_expression (path_in_expression (path_expr_segment (identifier)))))))))
 
 ==================
+A reference pattern owns the mut that follows its ampersand
+:cst
+==================
+fn f(&mut x: T, &(mut y): U) {}
+---
+0:0  - 0:31   crate
+0:0  - 0:31     item
+0:0  - 0:31       function
+0:0  - 0:2          "fn"
+0:3  - 0:4          name: identifier `f`
+0:4  - 0:28         function_parameters
+0:4  - 0:5            "("
+0:5  - 0:14           function_param
+0:5  - 0:11             pattern: reference_pattern
+0:5  - 0:6                "&"
+0:6  - 0:9                "mut"
+0:10 - 0:11               identifier_pattern
+0:10 - 0:11                 name: identifier `x`
+0:11 - 0:12             ":"
+0:13 - 0:14             type: type_path
+0:13 - 0:14               type_path_segment
+0:13 - 0:14                 identifier `T`
+0:14 - 0:15           ","
+0:16 - 0:27           function_param
+0:16 - 0:24             pattern: reference_pattern
+0:16 - 0:17               "&"
+0:17 - 0:24               grouped_pattern
+0:17 - 0:18                 "("
+0:18 - 0:23                 pattern
+0:18 - 0:23                   identifier_pattern
+0:18 - 0:21                     "mut"
+0:22 - 0:23                     name: identifier `y`
+0:23 - 0:24                 ")"
+0:24 - 0:25             ":"
+0:26 - 0:27             type: type_path
+0:26 - 0:27               type_path_segment
+0:26 - 0:27                 identifier `U`
+0:27 - 0:28           ")"
+0:29 - 0:31         body: block_expression
+0:29 - 0:30           "{"
+0:30 - 0:31           "}"
+
+==================
 The literal pattern owns a minus sign before type checking
 ==================
 fn f() { let -false = v; }

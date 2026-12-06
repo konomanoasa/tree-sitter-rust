@@ -70,32 +70,48 @@ brace_lookahead_survives_serialization_without_consuming_comments(void) {
 }
 
 static void
-recovery_distinguishes_a_saved_string_closer_from_a_new_opener(void) {
-  void *state = tree_sitter_rust_external_scanner_create();
-  bool open[TOKEN_TYPE_COUNT] = {[STRING_START] = true};
-  Input input = input_for("\"a\"");
-  assert(tree_sitter_rust_external_scanner_scan(state, &input.lexer, open));
-  assert(input.lexer.result_symbol == STRING_START && input.marked == 1);
+recovery_distinguishes_a_saved_literal_closer_from_a_new_opener(void) {
+  static const struct {
+    TSSymbol start;
+    TSSymbol close;
+    const char *literal;
+    const char *closer;
+    const char *opener;
+  } cases[] = {
+    {STRING_START, STRING_CLOSE_QUOTE, "\"a\"", "\"; fn after(){}", "\"b\""},
+    {CHAR_START, CHAR_QUOTE, "'a'", "','b'", "'b'"},
+  };
+  for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
+    void *state = tree_sitter_rust_external_scanner_create();
+    bool open[TOKEN_TYPE_COUNT] = {false};
+    open[cases[i].start] = true;
+    Input input = input_for(cases[i].literal);
+    assert(tree_sitter_rust_external_scanner_scan(state, &input.lexer, open));
+    assert(input.lexer.result_symbol == cases[i].start && input.marked == 1);
 
-  char buffer[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
-  unsigned length = tree_sitter_rust_external_scanner_serialize(state, buffer);
-  assert(length == 1);
-  tree_sitter_rust_external_scanner_destroy(state);
-  state = tree_sitter_rust_external_scanner_create();
-  tree_sitter_rust_external_scanner_deserialize(state, buffer, length);
+    char buffer[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
+    unsigned length =
+      tree_sitter_rust_external_scanner_serialize(state, buffer);
+    assert(length == 1);
+    tree_sitter_rust_external_scanner_destroy(state);
+    state = tree_sitter_rust_external_scanner_create();
+    tree_sitter_rust_external_scanner_deserialize(state, buffer, length);
 
-  bool recovery[TOKEN_TYPE_COUNT];
-  for (unsigned i = 0; i < TOKEN_TYPE_COUNT; ++i) recovery[i] = true;
-  input = input_for("\"; fn after(){}");
-  assert(tree_sitter_rust_external_scanner_scan(state, &input.lexer, recovery));
-  assert(
-    input.lexer.result_symbol == STRING_CLOSE_QUOTE && input.position == 1
-  );
-  assert(tree_sitter_rust_external_scanner_serialize(state, buffer) == 0);
-  input = input_for("\"b\"");
-  assert(tree_sitter_rust_external_scanner_scan(state, &input.lexer, recovery));
-  assert(input.lexer.result_symbol == STRING_START && input.marked == 1);
-  tree_sitter_rust_external_scanner_destroy(state);
+    bool recovery[TOKEN_TYPE_COUNT];
+    for (unsigned j = 0; j < TOKEN_TYPE_COUNT; ++j) recovery[j] = true;
+    input = input_for(cases[i].closer);
+    assert(
+      tree_sitter_rust_external_scanner_scan(state, &input.lexer, recovery)
+    );
+    assert(input.lexer.result_symbol == cases[i].close && input.position == 1);
+    assert(tree_sitter_rust_external_scanner_serialize(state, buffer) == 0);
+    input = input_for(cases[i].opener);
+    assert(
+      tree_sitter_rust_external_scanner_scan(state, &input.lexer, recovery)
+    );
+    assert(input.lexer.result_symbol == cases[i].start && input.marked == 1);
+    tree_sitter_rust_external_scanner_destroy(state);
+  }
 }
 
 static void raw_string_allows_255_hashes_and_rejects_256(void) {
@@ -176,7 +192,7 @@ static void source_start_returns_only_an_enabled_marker(void) {
 int main(void) {
   source_start_returns_only_an_enabled_marker();
   brace_lookahead_survives_serialization_without_consuming_comments();
-  recovery_distinguishes_a_saved_string_closer_from_a_new_opener();
+  recovery_distinguishes_a_saved_literal_closer_from_a_new_opener();
   raw_string_allows_255_hashes_and_rejects_256();
   return 0;
 }
