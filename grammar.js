@@ -13,6 +13,7 @@ const pound = ($) => alias($._pound, "#");
 const fatArrow = ($) => alias($._fat_arrow, "=>");
 const greaterThan = ($) => alias($._greater_than, ">");
 const equals = ($) => alias($._equals, "=");
+const rangeOperator = ($) => choice(rangeDots($), "..=");
 const separated1 = (separator, rule) =>
   seq(rule, repeat(seq(separator, rule)), optional(separator));
 const commaList = (rule) => optional(separated1(",", rule));
@@ -36,29 +37,21 @@ const namedFieldValue = ($, value) =>
 const structFieldName = ($) =>
   choice($._identifier, alias($._numeric_field_name, $.tuple_index));
 const itemSafety = ($) => keyword($, "safe", "unsafe");
+const colonBounds = ($, bounds = $.bounds) => seq(colon($), optional(bounds));
 
 const weakIdentifiers = ($) =>
   ["macro_rules", "raw", "safe", "union"].map((word) =>
     alias(word, $.identifier),
   );
 
-const declaration = ($, parameters) =>
+const declaration = ($, parameters, fn = $._qualified_fn) =>
   seq(
-    keyword($, "fn"),
+    fn,
     field("name", $._function_name),
     optional($.generic_params),
     parameters,
     optional(seq("->", field("return_type", $._type))),
     optional($.where_clause),
-  );
-
-const signature = ($, parameters) =>
-  seq(
-    optional(keyword($, "const")),
-    optional(keyword($, "async")),
-    optional(itemSafety($)),
-    optional($._extern_qualifier),
-    declaration($, parameters),
   );
 
 function parameters(ordinary, variadic, receiver) {
@@ -165,8 +158,8 @@ const constantDeclaration = ($, name) =>
     colon($),
     field("type", $._type),
   );
-const constantDefinition = ($, head) =>
-  seq(head, equals($), field("value", $._expression), ";");
+const initializer = ($) => seq(equals($), field("value", $._expression));
+const constantDefinition = ($, head) => seq(head, initializer($), ";");
 
 const itemBody = ($, item) =>
   seq("{", repeat($.inner_attribute), repeat(item), $._close_brace);
@@ -179,15 +172,7 @@ const associatedItem = ($, member) =>
     choice($.macro_invocation_semi, seq(optional($.visibility), member)),
   );
 
-const closure = ($, body) =>
-  prec.right(
-    seq(
-      optional(keyword($, "async")),
-      optional(keyword($, "move")),
-      choice("||", seq("|", commaList($.closure_param), "|")),
-      body,
-    ),
-  );
+const closure = ($, body) => prec.right(seq($._closure_head, body));
 
 // Fork on the word boundary before an angle. Separate parse states let the
 // lexer read `<<` as two path delimiters or a single shift operator.
@@ -332,12 +317,7 @@ function operators(context) {
         13,
         seq(
           choice("&", "&&"),
-          optional(
-            choice(
-              keyword($, "mut"),
-              seq(keyword($, "raw"), keyword($, "const", "mut")),
-            ),
-          ),
+          optional($._borrow_qualifier),
           field("value", right($)),
         ),
       ),
@@ -545,7 +525,7 @@ function rangeRules(context) {
   const operandOperator = ($) =>
     choice(
       seq(
-        choice(rangeDots($), "..="),
+        rangeOperator($),
         condition ? $._range_end_start : optional($._range_end_start),
       ),
       seq($._range_operand_head, $._range_angle_end),
@@ -562,7 +542,7 @@ function rangeRules(context) {
     },
     [`${prefix}open_range_tail`]: ($) =>
       seq(
-        choice(rangeDots($), "..="),
+        rangeOperator($),
         ...endStart($),
         field(
           "end",
@@ -574,7 +554,7 @@ function rangeRules(context) {
         ...bare($),
         seq(rangeDots($), choice($._range_end_start, $._range_angle_end)),
         seq(
-          choice(rangeDots($), "..="),
+          rangeOperator($),
           $._range_end_start,
           rangeEnd(range("endless_operand_range")($)),
         ),
@@ -1109,7 +1089,7 @@ export default grammar({
         optional($.visibility),
         field("name", $._identifier),
         optional(choice($.tuple_fields, $.struct_fields)),
-        optional(seq(equals($), field("value", $._expression))),
+        optional(initializer($)),
       ),
     union_item: ($) =>
       seq(
@@ -1132,7 +1112,7 @@ export default grammar({
     associated_type_declaration: ($) =>
       seq(
         $._type_alias_head,
-        optional(seq(colon($), optional($.bounds))),
+        optional(colonBounds($)),
         optional($.where_clause),
         ";",
       ),
@@ -1153,20 +1133,17 @@ export default grammar({
     lifetime_param: ($) =>
       seq(
         field("name", $.lifetime_token),
-        optional(seq(colon($), optional($.lifetime_bounds))),
+        optional(colonBounds($, $.lifetime_bounds)),
       ),
     type_param: ($) =>
       seq(
         field("name", $._identifier),
-        optional(seq(colon($), optional($.bounds))),
+        optional(colonBounds($)),
         optional(seq(equals($), field("default", $._type))),
       ),
     const_param: ($) =>
       seq(
-        keyword($, "const"),
-        field("name", $._identifier),
-        colon($),
-        field("type", $._type),
+        constantDeclaration($, $._identifier),
         optional(seq(equals($), field("default", $._const_argument))),
       ),
     _const_argument: ($) => choice($._literal_or_block_const, $._identifier),
@@ -1181,12 +1158,9 @@ export default grammar({
     where_clause: ($) => seq(keyword($, "where"), commaList($.where_predicate)),
     where_predicate: ($) =>
       choice(
-        seq($._lifetime, colon($), optional($.lifetime_bounds)),
-        seq($._type, colon($), optional($.bounds)),
-        prec.dynamic(
-          1,
-          seq($.for_lifetimes, $._type, colon($), optional($.bounds)),
-        ),
+        seq($._lifetime, colonBounds($, $.lifetime_bounds)),
+        seq($._type, colonBounds($)),
+        prec.dynamic(1, seq($.for_lifetimes, $._type, colonBounds($))),
       ),
     lifetime_bounds: ($) => separated1("+", $._lifetime),
     bounds: ($) => separated1("+", $._bound),
@@ -1232,8 +1206,10 @@ export default grammar({
         optional(seq(optional("::"), choice($.generic_args, $.type_path_fn))),
       ),
     _path_name: pathName,
+    _function_type_result: ($) => seq("->", $._type_no_bounds),
     type_path_fn: ($) =>
-      seq("(", commaList($._type), ")", optional(seq("->", $._type_no_bounds))),
+      seq($._type_path_parameters, optional($._function_type_result)),
+    _type_path_parameters: ($) => seq("(", commaList($._type), ")"),
     qualified_type_path: ($) => qualifiedPath($, $.type_path_segment),
     qualified_path_type: ($) =>
       seq(
@@ -1244,19 +1220,28 @@ export default grammar({
       ),
     generic_args: ($) => {
       const bindings = commaList($.associated_type_binding);
-      const constArgs = seq(
-        $._literal_or_block_const,
-        optional(seq(",", leadingCommaList($._generic_const_arg, bindings))),
-      );
       return seq(
         alias($._generic_args_start, "<"),
         leadingCommaList(
           $._lifetime,
-          leadingCommaList($._type, choice(constArgs, bindings)),
+          leadingCommaList($._type, choice($._generic_const_args, bindings)),
         ),
         greaterThan($),
       );
     },
+    _generic_const_args: ($) =>
+      seq(
+        $._literal_or_block_const,
+        optional(
+          seq(
+            ",",
+            leadingCommaList(
+              $._generic_const_arg,
+              commaList($.associated_type_binding),
+            ),
+          ),
+        ),
+      ),
     _generic_const_arg: ($) =>
       choice(
         $._literal_or_block_const,
@@ -1273,14 +1258,15 @@ export default grammar({
     associated_type_binding: ($) =>
       seq(
         $._type_path_segment,
-        choice(seq(equals($), $._type), seq(colon($), optional($.bounds))),
+        choice(seq(equals($), $._type), colonBounds($)),
       ),
     reference_type: ($) =>
+      seq($._reference_prefix, field("type", $._type_no_bounds)),
+    _reference_prefix: ($) =>
       seq(
         "&",
         optional(field("lifetime", $._lifetime)),
         optional(keyword($, "mut")),
-        field("type", $._type_no_bounds),
       ),
     raw_pointer_type: ($) =>
       seq("*", keyword($, "const", "mut"), field("type", $._type_no_bounds)),
@@ -1324,9 +1310,18 @@ export default grammar({
     bare_function_type: ($) =>
       seq(
         optional($.for_lifetimes),
+        $._bare_function_intro,
+        $._bare_function_parameters,
+        optional($._function_type_result),
+      ),
+    _bare_function_intro: ($) =>
+      seq(
         optional(keyword($, "unsafe")),
         optional($._extern_qualifier),
         keyword($, "fn"),
+      ),
+    _bare_function_parameters: ($) =>
+      seq(
         "(",
         optional(
           commaListWithTail(
@@ -1335,7 +1330,6 @@ export default grammar({
           ),
         ),
         ")",
-        optional(seq("->", $._type_no_bounds)),
       ),
     bare_function_param: ($) =>
       seq(
@@ -1352,16 +1346,28 @@ export default grammar({
     macro_invocation: ($) =>
       seq(field("path", $.simple_path), "!", field("tree", $.delim_token_tree)),
     function: ($) =>
-      seq(signature($, $.function_parameters), field("body", bodyBlock($))),
+      seq(declaration($, $.function_parameters), field("body", bodyBlock($))),
     _method_signature: ($) =>
-      signature($, alias($._method_parameters, $.function_parameters)),
+      declaration($, alias($._method_parameters, $.function_parameters)),
     _trait_declaration_signature: ($) =>
-      signature(
+      declaration(
         $,
         alias($._trait_declaration_parameters, $.function_parameters),
       ),
     _extern_fn_declaration: ($) =>
-      declaration($, alias($._external_parameters, $.function_parameters)),
+      declaration(
+        $,
+        alias($._external_parameters, $.function_parameters),
+        keyword($, "fn"),
+      ),
+    _qualified_fn: ($) =>
+      seq(
+        optional(keyword($, "const")),
+        optional(keyword($, "async")),
+        optional(itemSafety($)),
+        optional($._extern_qualifier),
+        keyword($, "fn"),
+      ),
     function_parameters: ($) =>
       parameters(
         $.function_param,
@@ -1429,8 +1435,7 @@ export default grammar({
         constantDeclaration($, choice($._identifier, keyword($, "_"))),
       ),
     _const_declaration: ($) => constantDeclaration($, $._identifier),
-    static_item: ($) =>
-      seq($._static_declaration, equals($), field("value", $._expression), ";"),
+    static_item: ($) => constantDefinition($, $._static_declaration),
     _static_declaration: ($) =>
       seq(
         optional(itemSafety($)),
@@ -1446,7 +1451,7 @@ export default grammar({
         keyword($, "trait"),
         field("name", $._identifier),
         optional($.generic_params),
-        optional(seq(colon($), optional($.bounds))),
+        optional(colonBounds($)),
         optional($.where_clause),
         itemBody($, $.associated_item),
       ),
@@ -1490,11 +1495,7 @@ export default grammar({
     impl_constant: ($) => constantDefinition($, $._const_declaration),
     trait_function_declaration: ($) => seq($._trait_declaration_signature, ";"),
     trait_constant: ($) =>
-      seq(
-        $._const_declaration,
-        optional(seq(equals($), field("value", $._expression))),
-        ";",
-      ),
+      seq($._const_declaration, optional(initializer($)), ";"),
     extern_block: ($) =>
       seq(
         optional(keyword($, "unsafe")),
@@ -1718,6 +1719,17 @@ export default grammar({
     _assignee_field: ($) =>
       seq(repeat($.outer_attribute), namedFieldValue($, $._nested_assignee)),
     underscore_expression: ($) => keyword($, "_"),
+    _borrow_qualifier: ($) =>
+      choice(
+        keyword($, "mut"),
+        seq(keyword($, "raw"), keyword($, "const", "mut")),
+      ),
+    _closure_head: ($) =>
+      seq(
+        optional(keyword($, "async")),
+        optional(keyword($, "move")),
+        choice("||", seq("|", commaList($.closure_param), "|")),
+      ),
     _condition_closure: ($) =>
       closure($, field("body", $._condition_expression)),
     _condition_break: ($) =>
@@ -1867,25 +1879,24 @@ export default grammar({
     match_guard_condition: ($) => letCondition($, $._value_chain_operand),
     loop_expression: ($) =>
       choice(
-        seq(
-          optional($.loop_label),
-          choice(
-            seq(keyword($, "loop"), bodyBlock($)),
-            seq(
-              keyword($, "while"),
-              field("condition", $.conditions),
-              bodyBlock($),
-            ),
-            seq(
-              keyword($, "for"),
-              field("pattern", $.pattern),
-              keyword($, "in"),
-              field("iterator", $._condition_expression),
-              bodyBlock($),
-            ),
-          ),
-        ),
+        seq(optional($.loop_label), $._unlabeled_loop),
         seq($.loop_label, $.block_expression),
+      ),
+    _unlabeled_loop: ($) =>
+      choice(
+        seq(keyword($, "loop"), bodyBlock($)),
+        seq(
+          keyword($, "while"),
+          field("condition", $.conditions),
+          bodyBlock($),
+        ),
+        seq(
+          keyword($, "for"),
+          field("pattern", $.pattern),
+          keyword($, "in"),
+          field("iterator", $._condition_expression),
+          bodyBlock($),
+        ),
       ),
     loop_label: ($) => seq($.lifetime_token, colon($)),
     match_expression: ($) => matchExpression($),
@@ -2038,15 +2049,11 @@ export default grammar({
         ),
       ),
     range_pattern: ($) =>
-      seq(
-        $._range_pattern_bound,
-        choice(rangeDots($), "..="),
-        $._range_pattern_bound,
-      ),
+      seq($._range_pattern_bound, rangeOperator($), $._range_pattern_bound),
     _open_range_pattern: ($) =>
       choice(
         seq($._range_pattern_bound, rangeDots($)),
-        seq(choice(rangeDots($), "..="), $._range_pattern_bound),
+        seq(rangeOperator($), $._range_pattern_bound),
       ),
     _obsolete_range_pattern: ($) =>
       seq($._range_pattern_bound, "...", $._range_pattern_bound),

@@ -673,8 +673,7 @@ angle_punctuation(Scanner *state, TSLexer *lexer, const bool *valid) {
   }
   if (greater && !valid[kind] && valid[GREATER_THAN]) {
     if (state) state->single_punctuation = kind != SHIFT_RIGHT_ASSIGN;
-    lexer->result_symbol = GREATER_THAN;
-    return true;
+    return emit(lexer, valid, GREATER_THAN);
   }
   lexer->mark_end(lexer);
   if (!emit(lexer, valid, kind)) return false;
@@ -726,8 +725,7 @@ bool tree_sitter_rust_external_scanner_scan(
   ) {
     if (take(lexer, '"')) {
       if (state) state->in_string = false;
-      lexer->result_symbol = STRING_CLOSE_QUOTE;
-      return true;
+      return emit(lexer, valid, STRING_CLOSE_QUOTE);
     }
     // Skipping trivia during recovery could hide an illegal string character.
     if (recovering) return false;
@@ -735,8 +733,7 @@ bool tree_sitter_rust_external_scanner_scan(
   if (valid[CHAR_QUOTE] && (!recovering || (state && state->in_char))) {
     if (!take(lexer, '\'')) return false;
     if (state) state->in_char = false;
-    lexer->result_symbol = CHAR_QUOTE;
-    return true;
+    return emit(lexer, valid, CHAR_QUOTE);
   }
   if (!recovering) {
     if (valid[FILE_START] || valid[SHEBANG_START]) {
@@ -747,8 +744,7 @@ bool tree_sitter_rust_external_scanner_scan(
     if (valid[SHEBANG_LINE]) {
       if (!take(lexer, '#') || !take(lexer, '!')) return false;
       while (has_character(lexer) && !take(lexer, '\n')) advance(lexer);
-      lexer->result_symbol = SHEBANG_LINE;
-      return true;
+      return emit(lexer, valid, SHEBANG_LINE);
     }
     if (valid[WORD_END] || valid[JUMP_ANGLE_END]) {
       if (prefix_delimiter(lexer->lookahead)) return false;
@@ -790,24 +786,16 @@ bool tree_sitter_rust_external_scanner_scan(
       )
         return false;
       state->raw_hashes = 0;
-      lexer->result_symbol = RAW_CLOSE_HASHES;
-      return true;
+      return emit(lexer, valid, RAW_CLOSE_HASHES);
     }
-    if (valid[ESCAPE_OPEN_BRACE] && take(lexer, '{')) {
-      lexer->result_symbol = ESCAPE_OPEN_BRACE;
-      return true;
-    }
-    if (valid[ESCAPE_CLOSE_BRACE]) {
-      if (!take(lexer, '}')) return false;
-      lexer->result_symbol = ESCAPE_CLOSE_BRACE;
-      return true;
-    }
+    if (valid[ESCAPE_OPEN_BRACE] && take(lexer, '{'))
+      return emit(lexer, valid, ESCAPE_OPEN_BRACE);
+    if (valid[ESCAPE_CLOSE_BRACE])
+      return take(lexer, '}') && emit(lexer, valid, ESCAPE_CLOSE_BRACE);
     if (valid[HEX_ESCAPE_DIGITS] || valid[UNICODE_ESCAPE_DIGITS]) {
       bool unicode = valid[UNICODE_ESCAPE_DIGITS];
-      if (escape_digits(lexer, unicode) < 0) return false;
-      lexer->result_symbol =
-        unicode ? UNICODE_ESCAPE_DIGITS : HEX_ESCAPE_DIGITS;
-      return true;
+      return escape_digits(lexer, unicode) >= 0 &&
+        emit(lexer, valid, unicode ? UNICODE_ESCAPE_DIGITS : HEX_ESCAPE_DIGITS);
     }
     if (valid[CHAR_CONTENT] || valid[BYTE_CONTENT]) {
       int part = character_part(lexer, valid[BYTE_CONTENT], true);
@@ -825,27 +813,20 @@ bool tree_sitter_rust_external_scanner_scan(
     if (
       valid[DECIMAL_DIGITS] &&
       (digit_value(lexer->lookahead) < 10 || lexer->lookahead == '_')
-    ) {
-      if (!digits(lexer, 10)) return false;
-      lexer->result_symbol = DECIMAL_DIGITS;
-      return true;
-    }
-    if (valid[EXPONENT_MARKER] && (take(lexer, 'e') || take(lexer, 'E'))) {
-      lexer->result_symbol = EXPONENT_MARKER;
-      return true;
-    }
+    )
+      return digits(lexer, 10) && emit(lexer, valid, DECIMAL_DIGITS);
+    if (valid[EXPONENT_MARKER] && (take(lexer, 'e') || take(lexer, 'E')))
+      return emit(lexer, valid, EXPONENT_MARKER);
     if (valid[LITERAL_END] && xid_kind(lexer->lookahead) != 2) {
       include_lookahead(lexer, true);
-      lexer->result_symbol = LITERAL_END;
-      return true;
+      return emit(lexer, valid, LITERAL_END);
     }
     if (valid[LITERAL_SUFFIX]) {
       if (xid_kind(lexer->lookahead) != 2) return false;
       if (take(lexer, '_') && !xid_kind(lexer->lookahead)) return false;
       while (xid_kind(lexer->lookahead)) advance(lexer);
       include_lookahead(lexer, true);
-      lexer->result_symbol = LITERAL_SUFFIX;
-      return true;
+      return emit(lexer, valid, LITERAL_SUFFIX);
     }
     // The zero-width token right after the value keeps the lookahead of the
     // decision on the value, so an edit there reparses the arm.
@@ -876,13 +857,8 @@ bool tree_sitter_rust_external_scanner_scan(
     lexer->mark_end(lexer);
     bool shift = take(lexer, '<');
     if (lexer->lookahead == '=') return false;
-    if (valid[GENERIC_ARGS_START] && !recovering) {
-      lexer->result_symbol = GENERIC_ARGS_START;
-      return true;
-    }
-    if (!valid[LESS_THAN] || shift || lexer->lookahead == '-') return false;
-    lexer->result_symbol = LESS_THAN;
-    return true;
+    if (!recovering && emit(lexer, valid, GENERIC_ARGS_START)) return true;
+    return !shift && lexer->lookahead != '-' && emit(lexer, valid, LESS_THAN);
   }
   if (
     !recovering &&

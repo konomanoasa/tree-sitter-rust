@@ -3,131 +3,152 @@ A tuple field borrows the declared type with the declared lifetime
 ==================
 struct S<'a, T>(&'a T);
 ---
-(crate (item (struct_item name: (identifier)
-  (generic_params (lifetime_param name: (lifetime_token)) (type_param name: (identifier)))
-  (tuple_fields (tuple_field type: (reference_type lifetime: (lifetime_token)
-    type: (type_path (type_path_segment (identifier)))))))))
 
-==================
-A restricted import owns nested use trees and a rename
-==================
-pub(crate) use pkg::{a as b,*};
----
-(crate (item (visibility) (use_declaration (use_tree (simple_path (identifier))
-  (use_tree (simple_path (identifier)) (as_clause (identifier))) (use_tree)))))
+(crate
+  (item
+    (struct_item
+      name: (identifier)
+      (generic_params
+        (lifetime_param
+          name: (lifetime_token))
+        (type_param
+          name: (identifier)))
+      (tuple_fields
+        (tuple_field
+          type: (reference_type
+            lifetime: (lifetime_token)
+            type: (type_path
+              (type_path_segment
+                (identifier)))))))))
 
 ==================
 Generic arguments attach to their own path segments
 ==================
 type X = Vec<Option<T>>;
 ---
-(crate (item (type_alias name: (identifier) type: (type_path (type_path_segment (identifier)
-  (generic_args (type_path (type_path_segment (identifier)
-    (generic_args (type_path (type_path_segment (identifier))))))))))))
 
-==================
-A struct field requires its type
-:error
-==================
-struct S { x: }
----
-
-==================
-A variadic function pointer owns the attribute on its final ellipsis
-==================
-type F = unsafe extern "C" fn(n: i32, #[a] ...);
----
-(crate (item (type_alias name: (identifier) type: (bare_function_type (string_literal (string_content))
-  (bare_function_param (identifier) (type_path (type_path_segment (identifier))))
-  (bare_function_param (outer_attribute (attr path: (simple_path (identifier)))))))))
-
-==================
-An ordinary parameter cannot follow a function pointer ellipsis
-:error
-==================
-type F = extern "C" fn(i32, ..., i32);
----
-
-==================
-A variadic function pointer needs a preceding ordinary parameter
-:error
-==================
-type F = extern "C" fn(...);
----
-
-==================
-A function pointer ellipsis closes the parameter list
-:error
-==================
-type F = extern "C" fn(i32, ...,);
----
-
-==================
-Associated constraints accept segment arguments and an empty bound list
-==================
-type A = T<'a, u8, -false, Item::<U>=V, Output:>;
----
-(crate (item (type_alias name: (identifier) type: (type_path (type_path_segment (identifier)
-  (generic_args (lifetime_token) (type_path (type_path_segment (identifier)))
-    (negation_expression value: (literal_expression))
-    (associated_type_binding (identifier) (generic_args (type_path (type_path_segment (identifier))))
-      (type_path (type_path_segment (identifier))))
-    (associated_type_binding (identifier))))))))
-
-==================
-A higher-ranked trait bound can be the target of a reference type
-==================
-type F = &'static for<'a> Fn(&'a T);
----
-(crate (item (type_alias name: (identifier) type: (reference_type lifetime: (lifetime_token)
-  type: (trait_object_type (trait_bound (for_lifetimes (generic_params (lifetime_param name: (lifetime_token))))
-    (type_path (type_path_segment (identifier) (type_path_fn (reference_type lifetime: (lifetime_token)
-      type: (type_path (type_path_segment (identifier)))))))))))))
-
-==================
-An optional trait bound belongs to its trait object with or without dyn
-==================
-type Pair = (?Sized, dyn ?Sized);
----
-(crate (item (type_alias name: (identifier) type: (tuple_type
-  (trait_object_type (trait_bound (type_path (type_path_segment (identifier)))))
-  (trait_object_type (trait_bound (type_path (type_path_segment (identifier)))))))))
+(crate
+  (item
+    (type_alias
+      name: (identifier)
+      type: (type_path
+        (type_path_segment
+          (identifier)
+          (generic_args
+            (type_path
+              (type_path_segment
+                (identifier)
+                (generic_args
+                  (type_path
+                    (type_path_segment
+                      (identifier))))))))))))
 
 ==================
 A where predicate owns the higher-ranked binder before its bounded type
 ==================
 fn f() where for<'a> F: Copy, for<'b> fn(&'b u8): Copy {}
 ---
-(crate (item (function name: (identifier) (function_parameters)
-  (where_clause
-    (where_predicate (for_lifetimes (generic_params (lifetime_param name: (lifetime_token))))
-      (type_path (type_path_segment (identifier)))
-      (bounds (trait_bound (type_path (type_path_segment (identifier))))))
-    (where_predicate (for_lifetimes (generic_params (lifetime_param name: (lifetime_token))))
-      (bare_function_type (bare_function_param (reference_type lifetime: (lifetime_token)
-        type: (type_path (type_path_segment (identifier))))))
-      (bounds (trait_bound (type_path (type_path_segment (identifier)))))))
-  body: (block_expression))))
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      (where_clause
+        (where_predicate
+          (for_lifetimes
+            (generic_params
+              (lifetime_param
+                name: (lifetime_token))))
+          (type_path
+            (type_path_segment
+              (identifier)))
+          (bounds
+            (trait_bound
+              (type_path
+                (type_path_segment
+                  (identifier))))))
+        (where_predicate
+          (for_lifetimes
+            (generic_params
+              (lifetime_param
+                name: (lifetime_token))))
+          (bare_function_type
+            (bare_function_param
+              (reference_type
+                lifetime: (lifetime_token)
+                type: (type_path
+                  (type_path_segment
+                    (identifier))))))
+          (bounds
+            (trait_bound
+              (type_path
+                (type_path_segment
+                  (identifier)))))))
+      body: (block_expression))))
+
+==================
+A standalone use bound remains a trait object type before bound checking
+==================
+type T = use<'a, N>;
+---
+
+(crate
+  (item
+    (type_alias
+      name: (identifier)
+      type: (trait_object_type
+        (use_bound
+          (lifetime_token)
+          (identifier))))))
+
+==================
+A restricted import owns nested use trees and a rename
+==================
+pub(crate) use pkg::{a as b,*};
+---
+
+(crate
+  (item
+    (visibility)
+    (use_declaration
+      (use_tree
+        (simple_path
+          (identifier))
+        (use_tree
+          (simple_path
+            (identifier))
+          (as_clause
+            (identifier)))
+        (use_tree)))))
+
+==================
+An optional trait bound belongs to its trait object with or without dyn
+==================
+type Pair = (?Sized, dyn ?Sized);
+---
+
+(crate
+  (item
+    (type_alias
+      name: (identifier)
+      type: (tuple_type
+        (trait_object_type
+          (trait_bound
+            (type_path
+              (type_path_segment
+                (identifier)))))
+        (trait_object_type
+          (trait_bound
+            (type_path
+              (type_path_segment
+                (identifier)))))))))
 
 ==================
 A lifetime cannot follow a positional type argument
 :error
 ==================
 type A = T<u8, 'a>;
----
-
-==================
-A positional argument cannot follow an associated constraint
-:error
-==================
-type A = T<Item = U, V>;
----
-
-==================
-A free type alias cannot declare bounds on its result
-:error
-==================
-type A: Copy = u8;
 ---
 
 ==================
@@ -152,14 +173,170 @@ impl S { type A = (); }
 ---
 
 ==================
+A struct field requires its type
+:error
+==================
+struct S { x: }
+---
+
+==================
+A variadic function pointer owns the attribute on its final ellipsis
+==================
+type F = unsafe extern "C" fn(n: i32, #[a] ...);
+---
+
+(crate
+  (item
+    (type_alias
+      name: (identifier)
+      type: (bare_function_type
+        (string_literal
+          (string_content))
+        (bare_function_param
+          (identifier)
+          (type_path
+            (type_path_segment
+              (identifier))))
+        (bare_function_param
+          (outer_attribute
+            (attr
+              path: (simple_path
+                (identifier)))))))))
+
+==================
+Empty trait bounds preserve the type node and the following function body
+==================
+type T = (dyn, &dyn, *const impl);
+fn f() -> impl {}
+---
+
+(crate
+  (item
+    (type_alias
+      name: (identifier)
+      type: (tuple_type
+        (trait_object_type)
+        (reference_type
+          type: (trait_object_type))
+        (raw_pointer_type
+          type: (impl_trait_type)))))
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      return_type: (impl_trait_type)
+      body: (block_expression))))
+
+==================
+An ordinary parameter cannot follow a function pointer ellipsis
+:error
+==================
+type F = extern "C" fn(i32, ..., i32);
+---
+
+==================
+A variadic function pointer needs a preceding ordinary parameter
+:error
+==================
+type F = extern "C" fn(...);
+---
+
+==================
+A function pointer ellipsis closes the parameter list
+:error
+==================
+type F = extern "C" fn(i32, ...,);
+---
+
+==================
 A definite const can be followed by an unresolved name, an inferred const and a constraint
 ==================
 type T = F<(), 1, N, ((_)), Item = U>;
 ---
-(crate (item (type_alias name: (identifier) type: (type_path (type_path_segment (identifier)
-  (generic_args (tuple_type) (literal_expression (integer_literal (number_digits))) (type_path (type_path_segment (identifier)))
-    (parenthesized_type (parenthesized_type (inferred_type)))
-    (associated_type_binding (identifier) (type_path (type_path_segment (identifier))))))))))
+
+(crate
+  (item
+    (type_alias
+      name: (identifier)
+      type: (type_path
+        (type_path_segment
+          (identifier)
+          (generic_args
+            (tuple_type)
+            (literal_expression
+              (integer_literal
+                (number_digits)))
+            (type_path
+              (type_path_segment
+                (identifier)))
+            (parenthesized_type
+              (parenthesized_type
+                (inferred_type)))
+            (associated_type_binding
+              (identifier)
+              (type_path
+                (type_path_segment
+                  (identifier))))))))))
+
+==================
+A negative const default is one field spanning the sign and literal
+==================
+struct S<const N: i32 = -12>;
+---
+
+(crate
+  (item
+    (struct_item
+      name: (identifier)
+      (generic_params
+        (const_param
+          name: (identifier)
+          type: (type_path
+            (type_path_segment
+              (identifier)))
+          default: (negation_expression
+            value: (literal_expression
+              (integer_literal
+                (number_digits)))))))))
+
+==================
+Associated constraints accept segment arguments and an empty bound list
+==================
+type A = T<'a, u8, -false, Item::<U>=V, Output:>;
+---
+
+(crate
+  (item
+    (type_alias
+      name: (identifier)
+      type: (type_path
+        (type_path_segment
+          (identifier)
+          (generic_args
+            (lifetime_token)
+            (type_path
+              (type_path_segment
+                (identifier)))
+            (negation_expression
+              value: (literal_expression))
+            (associated_type_binding
+              (identifier)
+              (generic_args
+                (type_path
+                  (type_path_segment
+                    (identifier))))
+              (type_path
+                (type_path_segment
+                  (identifier))))
+            (associated_type_binding
+              (identifier))))))))
+
+==================
+A positional argument cannot follow an associated constraint
+:error
+==================
+type A = T<Item = U, V>;
+---
 
 ==================
 A tuple type cannot follow a literal const argument
@@ -176,18 +353,6 @@ fn f() { g::<{1}, N, m::T>(); }
 ---
 
 ==================
-Empty trait bounds preserve the type node and the following function body
-==================
-type T = (dyn, &dyn, *const impl);
-fn f() -> impl {}
----
-(crate
-  (item (type_alias name: (identifier) type: (tuple_type (trait_object_type)
-    (reference_type type: (trait_object_type)) (raw_pointer_type type: (impl_trait_type)))))
-  (item (function name: (identifier) (function_parameters)
-    return_type: (impl_trait_type) body: (block_expression))))
-
-==================
 A lifetime capture must precede type and const captures
 :error
 ==================
@@ -195,17 +360,36 @@ fn f<'a, T>() -> impl Sized + use<T, 'a> {}
 ---
 
 ==================
-A negative const default is one field spanning the sign and literal
+A higher-ranked trait bound can be the target of a reference type
 ==================
-struct S<const N: i32 = -12>;
+type F = &'static for<'a> Fn(&'a T);
 ---
-(crate (item (struct_item name: (identifier) (generic_params (const_param name: (identifier)
-  type: (type_path (type_path_segment (identifier))) default: (negation_expression value: (literal_expression (integer_literal (number_digits)))))))))
+
+(crate
+  (item
+    (type_alias
+      name: (identifier)
+      type: (reference_type
+        lifetime: (lifetime_token)
+        type: (trait_object_type
+          (trait_bound
+            (for_lifetimes
+              (generic_params
+                (lifetime_param
+                  name: (lifetime_token))))
+            (type_path
+              (type_path_segment
+                (identifier)
+                (type_path_fn
+                  (reference_type
+                    lifetime: (lifetime_token)
+                    type: (type_path
+                      (type_path_segment
+                        (identifier)))))))))))))
 
 ==================
-A standalone use bound remains a trait object type before bound checking
+A free type alias cannot declare bounds on its result
+:error
 ==================
-type T = use<'a, N>;
+type A: Copy = u8;
 ---
-(crate (item (type_alias name: (identifier) type: (trait_object_type
-  (use_bound (lifetime_token) (identifier))))))

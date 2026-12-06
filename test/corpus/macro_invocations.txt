@@ -1,4 +1,35 @@
 ==================
+A brace-delimited macro item ends at its closing brace
+==================
+m!{}
+---
+
+(crate
+  (item
+    (macro_invocation_semi
+      path: (simple_path
+        (identifier))
+      tree: (delim_token_tree))))
+
+==================
+Union and macro_rules are identifiers in the path of a macro invocation
+==================
+union!{} macro_rules!{}
+---
+
+(crate
+  (item
+    (macro_invocation_semi
+      path: (simple_path
+        (identifier))
+      tree: (delim_token_tree)))
+  (item
+    (macro_invocation_semi
+      path: (simple_path
+        (identifier))
+      tree: (delim_token_tree))))
+
+==================
 An empty file has no items
 ==================
 
@@ -12,6 +43,7 @@ The macro call owns its path, nested token trees and trailing semicolon
 ==================
 m!(a => [b]);
 ---
+
 0:0  - 0:13   crate
 0:0  - 0:13     item
 0:0  - 0:13       macro_invocation_semi
@@ -30,16 +62,41 @@ m!(a => [b]);
 0:12 - 0:13         ";"
 
 ==================
-A brace-delimited macro item ends at its closing brace
+Only the final brace macro in a statement block supplies its value
 ==================
-m!{}
+mod m { fn f() { first!{$+}; second!{} last!{} /* tail */ } item!{} }
 ---
 
 (crate
   (item
-    (macro_invocation_semi
-      path: (simple_path (identifier))
-      tree: (delim_token_tree))))
+    (module
+      name: (identifier)
+      (item
+        (function
+          name: (identifier)
+          (function_parameters)
+          body: (block_expression
+            (item
+              (macro_invocation_semi
+                path: (simple_path
+                  (identifier))
+                tree: (delim_token_tree)))
+            (empty_statement)
+            (item
+              (macro_invocation_semi
+                path: (simple_path
+                  (identifier))
+                tree: (delim_token_tree)))
+            value: (macro_invocation
+              path: (simple_path
+                (identifier))
+              tree: (delim_token_tree))
+            (block_comment))))
+      (item
+        (macro_invocation_semi
+          path: (simple_path
+            (identifier))
+          tree: (delim_token_tree))))))
 
 ==================
 A parenthesized macro item missing its semicolon needs recovery
@@ -47,14 +104,6 @@ A parenthesized macro item missing its semicolon needs recovery
 ==================
 m!(a => [b])
 ---
-
-==================
-Union and macro_rules are identifiers in the path of a macro invocation
-==================
-union!{} macro_rules!{}
----
-(crate (item (macro_invocation_semi path: (simple_path (identifier)) tree: (delim_token_tree)))
-  (item (macro_invocation_semi path: (simple_path (identifier)) tree: (delim_token_tree))))
 
 ==================
 An unexpanded item path cannot start with the crate metavariable
@@ -69,17 +118,3 @@ A name starting with crate after a dollar cannot split off a keyword
 ==================
 use $crateas Name;
 ---
-
-==================
-Only the final brace macro in a statement block supplies its value
-==================
-mod m { fn f() { first!{$+}; second!{} last!{} /* tail */ } item!{} }
----
-(crate (item (module name: (identifier)
-  (item (function name: (identifier) (function_parameters) body: (block_expression
-    (item (macro_invocation_semi path: (simple_path (identifier)) tree: (delim_token_tree)))
-    (empty_statement)
-    (item (macro_invocation_semi path: (simple_path (identifier)) tree: (delim_token_tree)))
-    value: (macro_invocation path: (simple_path (identifier)) tree: (delim_token_tree))
-    (block_comment))))
-  (item (macro_invocation_semi path: (simple_path (identifier)) tree: (delim_token_tree))))))

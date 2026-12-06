@@ -1,20 +1,42 @@
 ==================
-Shebang and nested comments retain the following item
-==================
-#!/usr/bin/env rust-script
-/* x /* nested */ y */ m!{}
----
-(crate (shebang) (block_comment) (item (macro_invocation_semi path: (simple_path (identifier)) tree: (delim_token_tree))))
-
-==================
 Whitespace and a normal comment after hash-bang precede an inner attribute
 ==================
 #! /* ordinary */ [allow(x)]
 /// Outer docs
 m!{}
 ---
-(crate (inner_attribute (block_comment) (attr path: (simple_path (identifier)) input: (delim_token_tree (identifier))))
-  (item (outer_attribute (outer_line_doc)) (macro_invocation_semi path: (simple_path (identifier)) tree: (delim_token_tree))))
+
+(crate
+  (inner_attribute
+    (block_comment)
+    (attr
+      path: (simple_path
+        (identifier))
+      input: (delim_token_tree
+        (identifier))))
+  (item
+    (outer_attribute
+      (outer_line_doc))
+    (macro_invocation_semi
+      path: (simple_path
+        (identifier))
+      tree: (delim_token_tree))))
+
+==================
+Shebang and nested comments retain the following item
+==================
+#!/usr/bin/env rust-script
+/* x /* nested */ y */ m!{}
+---
+
+(crate
+  (shebang)
+  (block_comment)
+  (item
+    (macro_invocation_semi
+      path: (simple_path
+        (identifier))
+      tree: (delim_token_tree))))
 
 ==================
 Doc comments after hash-bang keep the first line a shebang
@@ -22,7 +44,14 @@ Doc comments after hash-bang keep the first line a shebang
 #! /*! docs */ [ignored]
 m!{}
 ---
-(crate (shebang) (item (macro_invocation_semi path: (simple_path (identifier)) tree: (delim_token_tree))))
+
+(crate
+  (shebang)
+  (item
+    (macro_invocation_semi
+      path: (simple_path
+        (identifier))
+      tree: (delim_token_tree))))
 
 ==================
 A slash-star inside a token tree needs a matching terminator
