@@ -18,15 +18,24 @@ enum TokenType {
   SLASH,
   POUND,
   WORD_END,
+  CONDITION_END,
+  VALUE_RANGE_END_START,
+  VALUE_PATH_END,
+  CONDITION_BODY_START,
+  FULL_RANGE_END,
+  TYPE_BOUND_END,
+  UNRESTRICTED_PUB_END,
+  NON_GENERIC_HEAD,
+  CONTINUE_END,
+  BREAK_END,
   JUMP_ANGLE_END,
-  RANGE_DOTS,
+  RANGE_DOTS_END,
   COLON,
   BANG,
   RANGE_ANGLE_END,
   LESS_THAN,
   GENERIC_ARGS_START,
-  EQUAL_EQUAL,
-  FAT_ARROW,
+  MACRO_PATH_SEPARATOR,
   SHIFT_RIGHT,
   SHIFT_RIGHT_ASSIGN,
   GREATER_EQUAL,
@@ -93,10 +102,9 @@ enum TokenType {
   NUMERIC_FIELD_NAME,
   TUPLE_INDEX,
   RBRACE,
-  MACRO_ITEM_CLOSE,
+  MACRO_ITEM_END,
+  MACRO_VALUE_END,
   LET_ELSE,
-  ARM_END,
-  ARM_CONTINUE,
   BREAK_BEFORE_BODY,
   BREAK_LABEL_BEFORE_BODY,
   STRING_CLOSE_QUOTE,
@@ -104,6 +112,8 @@ enum TokenType {
   NESTED_IN_BRACKET,
   NESTED_IN_BRACE,
   ENCLOSING_TREE_START,
+  REPETITION_OPEN,
+  BOUND_PLUS_END,
   ERROR_SENTINEL,
   TOKEN_TYPE_COUNT,
 };
@@ -164,7 +174,15 @@ static const char *const keywords[] = {
   "yield",
 };
 
-/* Rust identifier profile, Unicode 17.0. See LICENSE-UNICODE. */
+/* Unicode 17.0.0. See LICENSE-UNICODE. */
+static const struct { int32_t lo, hi; } whitespace_ranges[] = {
+  {0x9, 0xd},
+  {0x20, 0x20},
+  {0x85, 0x85},
+  {0x200e, 0x200f},
+  {0x2028, 0x2029},
+};
+
 static const unsigned char ascii_identifier_kind[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 0, 0, 2, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 0, 0, 0};
 static const struct { uint32_t lo, hi; unsigned char kind; } xid_ranges[] = {
   {0xaa, 0xaa, 2},
@@ -592,6 +610,7 @@ static const struct { uint32_t lo, hi; unsigned char kind; } xid_ranges[] = {
   {0x1fe0, 0x1fec, 2},
   {0x1ff2, 0x1ff4, 2},
   {0x1ff6, 0x1ffc, 2},
+  {0x200c, 0x200d, 1},
   {0x203f, 0x2040, 1},
   {0x2054, 0x2054, 1},
   {0x2071, 0x2071, 2},

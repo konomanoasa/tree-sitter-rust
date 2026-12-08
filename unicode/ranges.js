@@ -8,29 +8,13 @@ export function characterClass(ranges) {
   return `[${body.join("")}]`;
 }
 
-function codePoints(text = "") {
-  return Array.from(text, (char) => char.codePointAt(0)).filter(
-    (point) => point !== undefined,
-  );
-}
-
-export function withCharacters(ranges, { add = "", remove = "" }) {
+export function withCharacters(ranges, { add }) {
   const result = [...ranges];
-  for (const point of codePoints(add)) {
+  for (const character of add) {
+    const point = character.codePointAt(0);
     if (!result.some(([first, last]) => first <= point && point <= last)) {
       result.push([point, point]);
     }
-  }
-  for (const point of codePoints(remove)) {
-    const index = result.findIndex(
-      ([first, last]) => first <= point && point <= last,
-    );
-    if (index < 0) continue;
-    const [first, last] = result[index];
-    const pieces = [];
-    if (first < point) pieces.push([first, point - 1]);
-    if (point < last) pieces.push([point + 1, last]);
-    result.splice(index, 1, ...pieces);
   }
   return result.sort(([a], [b]) => a - b);
 }
@@ -48,4 +32,10 @@ export function identifierTable(start, continuation) {
     first = point;
   }
   return { ascii, ranges: rows };
+}
+
+export function rangeRows(ranges) {
+  return ranges.map(
+    ([lo, hi]) => `  {0x${lo.toString(16)}, 0x${hi.toString(16)}},`,
+  );
 }

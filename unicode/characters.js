@@ -1,9 +1,10 @@
 import data from "./properties.json" with { type: "json" };
 import { withCharacters } from "./ranges.js";
 
+export const unicodeVersion = data.version;
+export const patternWhiteSpace = data.properties.Pattern_White_Space;
+
 export const identifierStart = withCharacters(data.properties.XID_Start, {
   add: "_",
 });
-export const identifierContinue = withCharacters(data.properties.XID_Continue, {
-  remove: "\u200c\u200d",
-});
+export const identifierContinue = data.properties.XID_Continue;

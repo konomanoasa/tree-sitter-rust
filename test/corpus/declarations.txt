@@ -235,18 +235,39 @@ type F = extern "C" fn(i32, ..., i32);
 ---
 
 ==================
-A variadic function pointer needs a preceding ordinary parameter
-:error
+A variadic function pointer accepts an ellipsis as its only parameter
 ==================
 type F = extern "C" fn(...);
 ---
 
+(crate
+  (item
+    (type_alias
+      name: (identifier)
+      type: (bare_function_type
+        (string_literal
+          (string_content))
+        (bare_function_param)))))
+
 ==================
-A function pointer ellipsis closes the parameter list
-:error
+A named variadic parameter can precede the trailing comma
 ==================
-type F = extern "C" fn(i32, ...,);
+type F = extern "C" fn(i32, ap: ...,);
 ---
+
+(crate
+  (item
+    (type_alias
+      name: (identifier)
+      type: (bare_function_type
+        (string_literal
+          (string_content))
+        (bare_function_param
+          (type_path
+            (type_path_segment
+              (identifier))))
+        (bare_function_param
+          (identifier))))))
 
 ==================
 A definite const can be followed by an unresolved name, an inferred const and a constraint
@@ -265,7 +286,7 @@ type T = F<(), 1, N, ((_)), Item = U>;
             (tuple_type)
             (literal_expression
               (integer_literal
-                (number_digits)))
+                integer: (number_digits)))
             (type_path
               (type_path_segment
                 (identifier)))
@@ -297,7 +318,7 @@ struct S<const N: i32 = -12>;
           default: (negation_expression
             value: (literal_expression
               (integer_literal
-                (number_digits)))))))))
+                integer: (number_digits)))))))))
 
 ==================
 Associated constraints accept segment arguments and an empty bound list
@@ -339,24 +360,129 @@ type A = T<Item = U, V>;
 ---
 
 ==================
-A tuple type cannot follow a literal const argument
-:error
+A tuple type can follow a literal const argument
 ==================
 type T = F<1, ()>;
 ---
 
-==================
-An unbraced multi-segment path cannot follow a block const in a turbofish
-:error
-==================
-fn f() { g::<{1}, N, m::T>(); }
----
+(crate
+  (item
+    (type_alias
+      name: (identifier)
+      type: (type_path
+        (type_path_segment
+          (identifier)
+          (generic_args
+            (literal_expression
+              (integer_literal
+                integer: (number_digits)))
+            (tuple_type)))))))
 
 ==================
 A lifetime capture must precede type and const captures
 :error
 ==================
 fn f<'a, T>() -> impl Sized + use<T, 'a> {}
+---
+
+==================
+A use bound cannot start a generic argument
+:error
+==================
+type A = F<use<T>>;
+---
+
+==================
+A where predicate bounds a function type or a reference to one with a result
+==================
+fn f() where fn(): A, &fn() -> u8: A, (&fn()): A {}
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      (where_clause
+        (where_predicate
+          (bare_function_type)
+          (bounds
+            (trait_bound
+              (type_path
+                (type_path_segment
+                  (identifier))))))
+        (where_predicate
+          (reference_type
+            type: (bare_function_type
+              (type_path
+                (type_path_segment
+                  (identifier)))))
+          (bounds
+            (trait_bound
+              (type_path
+                (type_path_segment
+                  (identifier))))))
+        (where_predicate
+          (parenthesized_type
+            (reference_type
+              type: (bare_function_type)))
+          (bounds
+            (trait_bound
+              (type_path
+                (type_path_segment
+                  (identifier)))))))
+      body: (block_expression))))
+
+==================
+A where clause of an associated type can follow an empty one
+==================
+trait T { type X where where Self: A; }
+---
+
+(crate
+  (item
+    (trait_item
+      name: (identifier)
+      (associated_item
+        (type_alias
+          name: (identifier)
+          (where_clause)
+          (where_clause
+            (where_predicate
+              (type_path
+                (type_path_segment))
+              (bounds
+                (trait_bound
+                  (type_path
+                    (type_path_segment
+                      (identifier))))))))))))
+
+==================
+A where clause of an associated type cannot follow predicates
+:error
+==================
+trait T { type X where Self: A where; }
+---
+
+==================
+A where predicate cannot bound a pointer to a function type without a result
+:error
+==================
+fn f() where &fn(): A {}
+---
+
+==================
+A use bound cannot start the type of a where predicate
+:error
+==================
+fn f() where use<T>: A {}
+---
+
+==================
+A plus that ends a bound list cannot precede the trait of a qualified path
+:error
+==================
+type A = <dyn B + as C>::D;
 ---
 
 ==================
@@ -393,3 +519,119 @@ A free type alias cannot declare bounds on its result
 ==================
 type A: Copy = u8;
 ---
+
+==================
+The result of a single bound can be another bounded type or a macro invocation
+==================
+type A = Box<dyn Fn() -> &'static dyn B>;
+type C = &dyn Fn() -> dyn r#D;
+fn f(x: impl Fn() -> m!(), y: &dyn Fn() -> a ::m!()) -> impl Fn() -> impl E {}
+---
+
+(crate
+  (item
+    (type_alias
+      name: (identifier)
+      type: (type_path
+        (type_path_segment
+          (identifier)
+          (generic_args
+            (trait_object_type
+              (trait_bound
+                (type_path
+                  (type_path_segment
+                    (identifier)
+                    (type_path_fn
+                      (reference_type
+                        lifetime: (lifetime_token)
+                        type: (trait_object_type
+                          (trait_bound
+                            (type_path
+                              (type_path_segment
+                                (identifier))))))))))))))))
+  (item
+    (type_alias
+      name: (identifier)
+      type: (reference_type
+        type: (trait_object_type
+          (trait_bound
+            (type_path
+              (type_path_segment
+                (identifier)
+                (type_path_fn
+                  (trait_object_type
+                    (trait_bound
+                      (type_path
+                        (type_path_segment
+                          (raw_identifier)))))))))))))
+  (item
+    (function
+      name: (identifier)
+      (function_parameters
+        (function_param
+          pattern: (identifier_pattern
+            name: (identifier))
+          type: (impl_trait_type
+            (trait_bound
+              (type_path
+                (type_path_segment
+                  (identifier)
+                  (type_path_fn
+                    (macro_invocation
+                      path: (simple_path
+                        (identifier))
+                      tree: (delim_token_tree))))))))
+        (function_param
+          pattern: (identifier_pattern
+            name: (identifier))
+          type: (reference_type
+            type: (trait_object_type
+              (trait_bound
+                (type_path
+                  (type_path_segment
+                    (identifier)
+                    (type_path_fn
+                      (macro_invocation
+                        path: (simple_path
+                          (identifier)
+                          (identifier))
+                        tree: (delim_token_tree))))))))))
+      return_type: (impl_trait_type
+        (trait_bound
+          (type_path
+            (type_path_segment
+              (identifier)
+              (type_path_fn
+                (impl_trait_type
+                  (trait_bound
+                    (type_path
+                      (type_path_segment
+                        (identifier))))))))))
+      body: (block_expression))))
+
+==================
+An ungrouped dyn return type leaves a following bound ambiguous
+:error
+==================
+type F = dyn Fn(u8) -> dyn X + Send;
+---
+
+==================
+A generic trait segment can precede the end of a single dyn bound
+==================
+type F = dyn Trait<T>;
+---
+
+(crate
+  (item
+    (type_alias
+      name: (identifier)
+      type: (trait_object_type
+        (trait_bound
+          (type_path
+            (type_path_segment
+              (identifier)
+              (generic_args
+                (type_path
+                  (type_path_segment
+                    (identifier)))))))))))

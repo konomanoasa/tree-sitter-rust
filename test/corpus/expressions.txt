@@ -33,7 +33,7 @@ fn f() { match x { Some(n) => n + 2 * k, None => 0 } }
                 right: (arithmetic_or_logical_expression
                   left: (literal_expression
                     (integer_literal
-                      (number_digits)))
+                      integer: (number_digits)))
                   right: (path_expression
                     (path_in_expression
                       (path_expr_segment
@@ -44,7 +44,7 @@ fn f() { match x { Some(n) => n + 2 * k, None => 0 } }
                   name: (identifier)))
               value: (literal_expression
                 (integer_literal
-                  (number_digits))))))))))
+                  integer: (number_digits))))))))))
 
 ==================
 A statement block ends before subtraction while an initializer block can be its left operand
@@ -65,10 +65,10 @@ fn f() { let x = {1} - 2; if true {} -x }
             left: (block_expression
               value: (literal_expression
                 (integer_literal
-                  (number_digits))))
+                  integer: (number_digits))))
             right: (literal_expression
               (integer_literal
-                (number_digits)))))
+                integer: (number_digits)))))
         (expression_statement
           (if_expression
             condition: (conditions
@@ -152,7 +152,7 @@ fn f(){match x { _ => m!{} + 1 }}
                   tree: (delim_token_tree))
                 right: (literal_expression
                   (integer_literal
-                    (number_digits)))))))))))
+                    integer: (number_digits)))))))))))
 
 ==================
 A binary operator that cannot begin a statement needs its leading block grouped
@@ -303,45 +303,11 @@ fn f(){if return S{} {}}
             consequence: (block_expression)))))))
 
 ==================
-Match arms can add to a block value before a comma or at the end
+An ungrouped block arm ends before an addition
+:error
 ==================
-fn f(){match x { 0 => {1} + 2, _ => {} + 1 }}
+fn f(){match x { _ => {} + 1 }}
 ---
-
-(crate
-  (item
-    (function
-      name: (identifier)
-      (function_parameters)
-      body: (block_expression
-        (expression_statement
-          (match_expression
-            value: (path_expression
-              (path_in_expression
-                (path_expr_segment
-                  (identifier))))
-            (match_arm
-              pattern: (pattern
-                (literal_pattern
-                  (literal_expression
-                    (integer_literal
-                      (number_digits)))))
-              value: (arithmetic_or_logical_expression
-                left: (block_expression
-                  value: (literal_expression
-                    (integer_literal
-                      (number_digits))))
-                right: (literal_expression
-                  (integer_literal
-                    (number_digits)))))
-            (match_arm
-              pattern: (pattern
-                (wildcard_pattern))
-              value: (arithmetic_or_logical_expression
-                left: (block_expression)
-                right: (literal_expression
-                  (integer_literal
-                    (number_digits)))))))))))
 
 ==================
 A brace macro statement ends before a negation
@@ -364,69 +330,21 @@ fn f(){m!{} /* gap */ -1}
         value: (negation_expression
           value: (literal_expression
             (integer_literal
-              (number_digits))))))))
+              integer: (number_digits))))))))
 
 ==================
-A full range ends before the next let condition
+A full range consumes the start of a following let condition
+:error
 ==================
-fn f() { if let _ = .. && let _ = x {} }
+fn f(){if let _ = .. && let _ = x {}}
 ---
 
-(crate
-  (item
-    (function
-      name: (identifier)
-      (function_parameters)
-      body: (block_expression
-        (expression_statement
-          (if_expression
-            condition: (conditions
-              (let_chain
-                (let_condition
-                  pattern: (pattern
-                    (wildcard_pattern))
-                  value: (range_expression))
-                (let_condition
-                  pattern: (pattern
-                    (wildcard_pattern))
-                  value: (path_expression
-                    (path_in_expression
-                      (path_expr_segment
-                        (identifier)))))))
-            consequence: (block_expression)))))))
-
 ==================
-A guard can start with a full range before a let condition
+A full range in a guard cannot precede an ungrouped let condition
+:error
 ==================
 fn f(){match x {_ if .. && let _ = x => ()}}
 ---
-
-(crate
-  (item
-    (function
-      name: (identifier)
-      (function_parameters)
-      body: (block_expression
-        (expression_statement
-          (match_expression
-            value: (path_expression
-              (path_in_expression
-                (path_expr_segment
-                  (identifier))))
-            (match_arm
-              pattern: (pattern
-                (wildcard_pattern))
-              guard: (match_conditions
-                (match_guard_chain
-                  (range_expression)
-                  (match_guard_condition
-                    pattern: (pattern
-                      (wildcard_pattern))
-                    value: (path_expression
-                      (path_in_expression
-                        (path_expr_segment
-                          (identifier)))))))
-              value: (tuple_expression))))))))
 
 ==================
 A statement semicolon separates a let binding from a block's final value
@@ -445,7 +363,7 @@ fn f() { let x = 1; x }
             name: (identifier))
           value: (literal_expression
             (integer_literal
-              (number_digits))))
+              integer: (number_digits))))
         value: (path_expression
           (path_in_expression
             (path_expr_segment
@@ -521,11 +439,71 @@ fn f(){let x = {#![a] 1};}
 ---
 
 ==================
-A method receiver block cannot start with an inner attribute
-:error
+A method receiver block owns its inner attribute
 ==================
-fn f() { let _ = {#![allow(unused)] 1u8}.count_ones(); }
+fn f(){let _ = {#![a] x}.m();}
 ---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (let_statement
+          pattern: (wildcard_pattern)
+          value: (method_call_expression
+            receiver: (block_expression
+              (inner_attribute
+                (attr
+                  path: (simple_path
+                    (identifier))))
+              value: (path_expression
+                (path_in_expression
+                  (path_expr_segment
+                    (identifier)))))
+            method: (path_expr_segment
+              (identifier))
+            (call_arguments)))))))
+
+==================
+Every block form used as a method receiver owns its inner attribute
+==================
+fn f(){unsafe {#![a] x}.m(); loop {#![b]}.m();}
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (expression_statement
+          (method_call_expression
+            receiver: (unsafe_block_expression
+              (block_expression
+                (inner_attribute
+                  (attr
+                    path: (simple_path
+                      (identifier))))
+                value: (path_expression
+                  (path_in_expression
+                    (path_expr_segment
+                      (identifier))))))
+            method: (path_expr_segment
+              (identifier))
+            (call_arguments)))
+        (expression_statement
+          (method_call_expression
+            receiver: (loop_expression
+              (block_expression
+                (inner_attribute
+                  (attr
+                    path: (simple_path
+                      (identifier))))))
+            method: (path_expr_segment
+              (identifier))
+            (call_arguments)))))))
 
 ==================
 Grouping a cast permits comparison with a negative operand
@@ -552,7 +530,7 @@ fn f(){(x as T) < -1}
           right: (negation_expression
             value: (literal_expression
               (integer_literal
-                (number_digits)))))))))
+                integer: (number_digits)))))))))
 
 ==================
 Comparison requires parentheses around a nested comparison
@@ -594,7 +572,7 @@ fn f() { for _ in 1.. {} for _ in ..({2}) {} }
             iterator: (range_expression
               start: (literal_expression
                 (integer_literal
-                  (number_digits))))
+                  integer: (number_digits))))
             (block_expression)))
         (expression_statement
           (loop_expression
@@ -605,7 +583,7 @@ fn f() { for _ in 1.. {} for _ in ..({2}) {} }
                 (block_expression
                   value: (literal_expression
                     (integer_literal
-                      (number_digits))))))
+                      integer: (number_digits))))))
             (block_expression)))))))
 
 ==================
@@ -631,14 +609,14 @@ fn f(){match x { 0 => {} -1 => {} (a) => {} [b] => b }}
                 (literal_pattern
                   (literal_expression
                     (integer_literal
-                      (number_digits)))))
+                      integer: (number_digits)))))
               value: (block_expression))
             (match_arm
               pattern: (pattern
                 (literal_pattern
                   (literal_expression
                     (integer_literal
-                      (number_digits)))))
+                      integer: (number_digits)))))
               value: (block_expression))
             (match_arm
               pattern: (pattern
@@ -657,6 +635,37 @@ fn f(){match x { 0 => {} -1 => {} (a) => {} [b] => b }}
                 (path_in_expression
                   (path_expr_segment
                     (identifier)))))))))))
+
+==================
+A comma can follow a match arm whose value ends in a block
+==================
+fn f(){match x { 0 => {}, _ => loop {}, }}
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (expression_statement
+          (match_expression
+            value: (path_expression
+              (path_in_expression
+                (path_expr_segment
+                  (identifier))))
+            (match_arm
+              pattern: (pattern
+                (literal_pattern
+                  (literal_expression
+                    (integer_literal
+                      integer: (number_digits)))))
+              value: (block_expression))
+            (match_arm
+              pattern: (pattern
+                (wildcard_pattern))
+              value: (loop_expression
+                (block_expression)))))))))
 
 ==================
 A second range operator requires parentheses
@@ -724,6 +733,62 @@ fn f(){(&.., a + ..=b * c, .. ..n)}
                     (identifier)))))))))))
 
 ==================
+A compared full range before a slash starts a division
+==================
+fn f(x: X, b: B) {
+  let _ = x == ../b;
+  if x < .. / b {}
+}
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters
+        (function_param
+          pattern: (identifier_pattern
+            name: (identifier))
+          type: (type_path
+            (type_path_segment
+              (identifier))))
+        (function_param
+          pattern: (identifier_pattern
+            name: (identifier))
+          type: (type_path
+            (type_path_segment
+              (identifier)))))
+      body: (block_expression
+        (let_statement
+          pattern: (wildcard_pattern)
+          value: (arithmetic_or_logical_expression
+            left: (comparison_expression
+              left: (path_expression
+                (path_in_expression
+                  (path_expr_segment
+                    (identifier))))
+              right: (range_expression))
+            right: (path_expression
+              (path_in_expression
+                (path_expr_segment
+                  (identifier))))))
+        (expression_statement
+          (if_expression
+            condition: (conditions
+              (arithmetic_or_logical_expression
+                left: (comparison_expression
+                  left: (path_expression
+                    (path_in_expression
+                      (path_expr_segment
+                        (identifier))))
+                  right: (range_expression))
+                right: (path_expression
+                  (path_in_expression
+                    (path_expr_segment
+                      (identifier))))))
+            consequence: (block_expression)))))))
+
+==================
 A prefix range in a condition can end at a double borrow
 ==================
 fn f(){if .. &&x {}}
@@ -770,12 +835,12 @@ fn f(){if let _ = .. /*gap*/ {1} {2}}
             consequence: (block_expression
               value: (literal_expression
                 (integer_literal
-                  (number_digits))))))
+                  integer: (number_digits))))))
         (expression_statement
           (block_expression
             value: (literal_expression
               (integer_literal
-                (number_digits)))))))))
+                integer: (number_digits)))))))))
 
 ==================
 Postfix operators on the result of a cast require grouping
@@ -783,6 +848,40 @@ Postfix operators on the result of a cast require grouping
 ==================
 fn f(){x as T.field}
 ---
+
+==================
+Lifetimes can follow the type and const arguments of a method call
+==================
+fn f(){s.m::<u8, 'a, 3, 'b>(1);}
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (expression_statement
+          (method_call_expression
+            receiver: (path_expression
+              (path_in_expression
+                (path_expr_segment
+                  (identifier))))
+            method: (path_expr_segment
+              (identifier)
+              (generic_args
+                (type_path
+                  (type_path_segment
+                    (identifier)))
+                (lifetime_token)
+                (literal_expression
+                  (integer_literal
+                    integer: (number_digits)))
+                (lifetime_token)))
+            (call_arguments
+              (literal_expression
+                (integer_literal
+                  integer: (number_digits))))))))))
 
 ==================
 An ungrouped method name and a grouped callable field have separate owners
@@ -839,7 +938,37 @@ fn f(){#![a] [{#![b] 1}]}
                   (identifier))))
             value: (literal_expression
               (integer_literal
-                (number_digits)))))))))
+                integer: (number_digits)))))))))
+
+==================
+A loop used as a call argument owns its inner attribute
+==================
+fn f(){g(while x {#![a]})}
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        value: (call_expression
+          function: (path_expression
+            (path_in_expression
+              (path_expr_segment
+                (identifier))))
+          (call_arguments
+            (loop_expression
+              condition: (conditions
+                (path_expression
+                  (path_in_expression
+                    (path_expr_segment
+                      (identifier)))))
+              (block_expression
+                (inner_attribute
+                  (attr
+                    path: (simple_path
+                      (identifier))))))))))))
 
 ==================
 An array list element owns its outer attribute and a call argument block owns its inner attribute
@@ -872,10 +1001,10 @@ fn f() { [#[a] g({#![b] 1}), 2] }
                         (identifier))))
                   value: (literal_expression
                     (integer_literal
-                      (number_digits)))))))
+                      integer: (number_digits)))))))
           (literal_expression
             (integer_literal
-              (number_digits))))))))
+              integer: (number_digits))))))))
 
 ==================
 An array delimiter cannot introduce an inner attribute
@@ -892,8 +1021,565 @@ fn f() { [#[a] 1; 2] }
 ---
 
 ==================
+The value of a repeat array cannot introduce an inner attribute
+:error
+==================
+fn f(){[{#![a] 1}; 2]}
+---
+
+==================
 The length of a repeat array cannot have a direct outer attribute
 :error
 ==================
 fn f() { [1; #[a] 2] }
 ---
+
+==================
+A statement range endpoint stops before indexing its block
+:error
+==================
+fn f(){..= {}[0]}
+---
+
+==================
+A statement borrow stops before indexing its match operand
+:error
+==================
+fn f(){&match a {}[0];}
+---
+
+==================
+A statement double borrow stops before calling its block operand
+:error
+==================
+fn f(){&&{} ();}
+---
+
+==================
+A statement negation stops before calling its block operand
+:error
+==================
+fn f(){-{} ();}
+---
+
+==================
+Empty parentheses cannot directly follow an await
+:error
+==================
+fn f(){a.await();}
+---
+
+==================
+An ungrouped trait object cast cannot precede addition
+:error
+==================
+fn f(){let _ = x as dyn T + Send;}
+---
+
+==================
+A reference cast propagates the ambiguous trait bound
+:error
+==================
+fn f(){let _ = x as &dyn T + Send;}
+---
+
+==================
+An ungrouped impl trait cast cannot precede addition
+:error
+==================
+fn f(){let _ = x as impl T + Send;}
+---
+
+==================
+An unlabeled continue cannot directly precede a cast
+:error
+==================
+fn f(){loop { let _ = continue as u8; }}
+---
+
+==================
+An unlabeled continue cannot directly precede a let alternative
+:error
+==================
+fn f(){loop {let Some(_) = continue else {break};}}
+---
+
+==================
+A labeled loop used as a break value requires parentheses
+:error
+==================
+fn f(){loop {break 'a: loop {};}}
+---
+
+==================
+An absolute path after a break label is the break value
+==================
+fn f(){break 'a ::b}
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        value: (break_expression
+          (lifetime_token)
+          value: (path_expression
+            (path_in_expression
+              (path_expr_segment
+                (identifier)))))))))
+
+==================
+A for loop reads a leading single-name binder before its pattern
+:error
+==================
+fn f(){for <T>::A in v {}}
+---
+
+==================
+A local static cannot begin with the weak keyword safe
+:error
+==================
+fn f(){safe static S: () = ();}
+---
+
+==================
+A qualified struct in a jump condition is unstable with a separate if body
+:error
+==================
+fn f(){if return <T>::f {} {}}
+---
+
+==================
+A block taken as a jump range endpoint leaves the if without a body
+:error
+==================
+fn f(){if break .. {}}
+---
+
+==================
+A qualified path can name a destructured tuple struct
+==================
+fn f(){<E>::V(a, _) = b;}
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (expression_statement
+          (assignment_expression
+            left: (call_expression
+              function: (path_expression
+                (qualified_path_in_expression
+                  (qualified_path_type
+                    type: (type_path
+                      (type_path_segment
+                        (identifier))))
+                  (path_expr_segment
+                    (identifier))))
+              (call_arguments
+                (path_expression
+                  (path_in_expression
+                    (path_expr_segment
+                      (identifier))))
+                (underscore_expression)))
+            right: (path_expression
+              (path_in_expression
+                (path_expr_segment
+                  (identifier))))))))))
+
+==================
+The value of a let condition cannot take an assignment
+:error
+==================
+fn f(){if let _ = a = .. {}}
+---
+
+==================
+A compound assignment of a range can be the left operand of a comparison
+==================
+fn f(){x += .. == ();}
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (expression_statement
+          (comparison_expression
+            left: (compound_assignment_expression
+              left: (path_expression
+                (path_in_expression
+                  (path_expr_segment
+                    (identifier))))
+              right: (range_expression))
+            right: (tuple_expression)))))))
+
+==================
+A closure over a full range is the receiver of the following method call
+==================
+fn f(){|| .. .clone();}
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (expression_statement
+          (method_call_expression
+            receiver: (closure_expression
+              body: (range_expression))
+            method: (path_expr_segment
+              (identifier))
+            (call_arguments)))))))
+
+==================
+A range in a closure keeps a comparison chain in its end an error
+:error
+==================
+fn f(){|| a..b == c == d;}
+---
+
+==================
+The end of a range cannot take an assignment
+:error
+==================
+fn f(){a..b = ..;}
+---
+
+==================
+A return value cannot start with an underscore
+:error
+==================
+fn f(){return _ = x;}
+---
+
+==================
+A block ends the range at the start of a statement
+:error
+==================
+fn f(){a..{} - 1;}
+---
+
+==================
+A borrowed range at the start of a statement ends at its block
+==================
+fn f(){&..{} == &..();}
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (expression_statement
+          (comparison_expression
+            left: (borrow_expression
+              value: (range_expression
+                end: (block_expression)))
+            right: (borrow_expression
+              value: (range_expression
+                end: (tuple_expression)))))))))
+
+==================
+A guard ends with a function pointer type that a result, a group or the result of a path closes
+==================
+fn f(){match x { _ if y as fn() -> u8 => z, _ if y as (fn()) => z, _ if y as Fn() -> fn() => z }}
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (expression_statement
+          (match_expression
+            value: (path_expression
+              (path_in_expression
+                (path_expr_segment
+                  (identifier))))
+            (match_arm
+              pattern: (pattern
+                (wildcard_pattern))
+              guard: (match_conditions
+                (type_cast_expression
+                  value: (path_expression
+                    (path_in_expression
+                      (path_expr_segment
+                        (identifier))))
+                  type: (bare_function_type
+                    (type_path
+                      (type_path_segment
+                        (identifier))))))
+              value: (path_expression
+                (path_in_expression
+                  (path_expr_segment
+                    (identifier)))))
+            (match_arm
+              pattern: (pattern
+                (wildcard_pattern))
+              guard: (match_conditions
+                (type_cast_expression
+                  value: (path_expression
+                    (path_in_expression
+                      (path_expr_segment
+                        (identifier))))
+                  type: (parenthesized_type
+                    (bare_function_type))))
+              value: (path_expression
+                (path_in_expression
+                  (path_expr_segment
+                    (identifier)))))
+            (match_arm
+              pattern: (pattern
+                (wildcard_pattern))
+              guard: (match_conditions
+                (type_cast_expression
+                  value: (path_expression
+                    (path_in_expression
+                      (path_expr_segment
+                        (identifier))))
+                  type: (type_path
+                    (type_path_segment
+                      (identifier)
+                      (type_path_fn
+                        (bare_function_type))))))
+              value: (path_expression
+                (path_in_expression
+                  (path_expr_segment
+                    (identifier)))))))))))
+
+==================
+A fat arrow cannot follow a function pointer type in a guard
+:error
+==================
+fn f(){match x { _ if y as fn() => z }}
+---
+
+==================
+A half-open prefix range cannot take an assignment operator
+:error
+==================
+fn f(){let _ = .. = ();}
+---
+
+==================
+A range with an inclusive end cannot take a compound assignment
+:error
+==================
+fn f(){let _ = ..=a <<= 0;}
+---
+
+==================
+An ungrouped range in a while binding consumes the next double ampersand
+:error
+==================
+fn f(){while let _ = .. && let _ = x {}}
+---
+
+==================
+The full range after addition requires a complete qualified endpoint at an angle
+:error
+==================
+fn f(){let _ = x + .. < y;}
+---
+
+==================
+A shift after a negated range starts a nested qualified path
+:error
+==================
+fn f(){let _ = -.. << y;}
+---
+
+==================
+An inner attribute in a loop initializer requires unstable expression attributes
+:error
+==================
+fn f(){let _ = loop {#![allow(unused)] break};}
+---
+
+==================
+An inner attribute in a while initializer requires unstable expression attributes
+:error
+==================
+fn f(){let _ = while ok {#![allow(unused)] break};}
+---
+
+==================
+An inner attribute in a for initializer requires unstable expression attributes
+:error
+==================
+fn f(){let _ = for x in xs {#![allow(unused)] break};}
+---
+
+==================
+A const argument before a tuple type stays on the called path
+==================
+fn f(){f::<1, ()>();}
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (expression_statement
+          (call_expression
+            function: (path_expression
+              (path_in_expression
+                (path_expr_segment
+                  (identifier)
+                  (generic_args
+                    (literal_expression
+                      (integer_literal
+                        integer: (number_digits)))
+                    (tuple_type)))))
+            (call_arguments)))))))
+
+==================
+Initializer ranges and borrows keep postfix operations inside the operand
+==================
+fn f(){let _ = ..= {}[0]; let _ = &match x {}[0]; let _ = &&{} ();}
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (let_statement
+          pattern: (wildcard_pattern)
+          value: (range_expression
+            end: (index_expression
+              value: (block_expression)
+              index: (literal_expression
+                (integer_literal
+                  integer: (number_digits))))))
+        (let_statement
+          pattern: (wildcard_pattern)
+          value: (borrow_expression
+            value: (index_expression
+              value: (match_expression
+                value: (path_expression
+                  (path_in_expression
+                    (path_expr_segment
+                      (identifier)))))
+              index: (literal_expression
+                (integer_literal
+                  integer: (number_digits))))))
+        (let_statement
+          pattern: (wildcard_pattern)
+          value: (borrow_expression
+            value: (call_expression
+              function: (block_expression)
+              (call_arguments))))))))
+
+==================
+An await result is the function of a call with arguments
+==================
+fn f(){a.await(1);}
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (expression_statement
+          (call_expression
+            function: (await_expression
+              value: (path_expression
+                (path_in_expression
+                  (path_expr_segment
+                    (identifier)))))
+            (call_arguments
+              (literal_expression
+                (integer_literal
+                  integer: (number_digits))))))))))
+
+==================
+A parenthesized await result is the function of its call
+==================
+fn f(){(a.await)();}
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (expression_statement
+          (call_expression
+            function: (grouped_expression
+              (await_expression
+                value: (path_expression
+                  (path_in_expression
+                    (path_expr_segment
+                      (identifier))))))
+            (call_arguments)))))))
+
+==================
+A trait-qualified path can start a for loop pattern
+==================
+fn f(){for <T as U>::A in v {}}
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (expression_statement
+          (loop_expression
+            pattern: (pattern
+              (path_pattern
+                (qualified_path_in_expression
+                  (qualified_path_type
+                    type: (type_path
+                      (type_path_segment
+                        (identifier)))
+                    (type_path
+                      (type_path_segment
+                        (identifier))))
+                  (path_expr_segment
+                    (identifier)))))
+            iterator: (path_expression
+              (path_in_expression
+                (path_expr_segment
+                  (identifier))))
+            (block_expression)))))))
+
+==================
+A parenthesized labeled loop is the value of a break
+==================
+fn f(){break ('a: loop {});}
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (expression_statement
+          (break_expression
+            value: (grouped_expression
+              (loop_expression
+                (loop_label
+                  (lifetime_token))
+                (block_expression)))))))))

@@ -1,6 +1,269 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createParser, replace, snapshot } from "./support/parser.js";
+import { snapshot } from "./support/cst.js";
+import { createParser, replace } from "./support/parser.js";
+
+test("Balanced macro inputs remain token trees when an apparent Rust pattern or block is incomplete", () => {
+  for (const input of [
+    "let ([x::(0)] >>)",
+    "@ let ([x::(0)] >>)",
+    "{|| {} != x::} <-",
+  ]) {
+    for (const [start, end, groupType] of [
+      ["m!{", "}", "delim_token_tree"],
+      ["macro_rules! m { () => {", "} }", "macro_transcriber"],
+    ]) {
+      const source = `${start}${input}${end} fn after(){}`;
+      const root = createParser().parse(source).rootNode;
+      assert.equal(root.hasError, false, source);
+      const group = root.descendantsOfType(groupType)[0];
+      assert.equal(group.text, `{${input}}`);
+      const after = root.lastNamedChild?.firstNamedChild;
+      assert.equal(after?.text, "fn after(){}");
+      assert.deepEqual(
+        after?.childForFieldName("body")?.children.map((node) => node.type),
+        ["{", "}"],
+      );
+    }
+  }
+});
+
+test("Only the transcriber recognizes references and repetitions in Rust-like input", () => {
+  const parser = createParser();
+  for (const [source, ...expected] of [
+    ["$v fn f($arg) $b", "$v", "$arg", "$b"],
+    ["type R = &$l T;", "$l"],
+    ["struct S { $($n: T),* }", "$($n: T),*", "$n"],
+    ["match x { $arm }", "$arm"],
+    ["match x { $($p => $e),* }", "$($p => $e),*", "$p", "$e"],
+  ]) {
+    assert.equal(parser.parse(source).rootNode.hasError, true, source);
+    const invocation = parser.parse(`m!{ ${source} }`).rootNode;
+    const definition = parser.parse(
+      `macro_rules! m { () => { ${source} } }`,
+    ).rootNode;
+    const types = ["transcriber_repetition", "macro_reference"];
+    assert.equal(invocation.hasError, false, source);
+    assert.deepEqual(invocation.descendantsOfType(types), [], source);
+    assert.equal(definition.hasError, false, source);
+    for (const root of [invocation, definition]) {
+      assert.deepEqual(
+        root.descendantsOfType([
+          "function",
+          "struct_item",
+          "type_alias",
+          "reference_type",
+          "match_expression",
+          "match_arm",
+        ]),
+        [],
+        source,
+      );
+    }
+    assert.deepEqual(
+      definition.descendantsOfType(types).map((node) => node.text),
+      expected,
+      source,
+    );
+  }
+});
+
+test("A repetition keeps the same tokens across surrounding syntax and matcher fragments", () => {
+  const parser = createParser();
+  for (const fragment of ["ident", "tt"]) {
+    for (const body of [
+      "$($n: $t),*",
+      "struct S { $($n: $t),* }",
+      "S { $($n: $t),* }",
+      "let S { $($n: $t),* } = x;",
+      "fn f($($n: $t),*) {}",
+      "|$($n: $t),*| $b",
+      "fn f<$($n: $t),*>() {}",
+      "fn f() where $($n: $t),* {}",
+    ]) {
+      const source = `macro_rules! m { ($($n:${fragment}: $t:ty),*) => { ${body} } }`;
+      const root = parser.parse(source).rootNode;
+      assert.equal(root.hasError, false, source);
+      const [run] = root.descendantsOfType("transcriber_repetition");
+      assert.equal(run.parent?.type, "macro_transcriber", source);
+      assert.deepEqual(
+        run.children.map((node) => node.type),
+        ["$", "(", "macro_reference", ":", "macro_reference", ")", ",", "*"],
+        source,
+      );
+      assert.equal(run.childForFieldName("separator")?.text, ",", source);
+      assert.equal(run.childForFieldName("operator")?.text, "*", source);
+      assert.deepEqual(
+        run.descendantsOfType("macro_reference").map((node) => node.text),
+        ["$n", "$t"],
+        source,
+      );
+    }
+  }
+});
+
+test("Commas inside a repetition stay in its body and each outside separator has its own range", () => {
+  const parser = createParser();
+  for (const [fields, ...repeated] of [
+    ["$($n: T,)* tail: U", "$($n: T,)*"],
+    ["head: U $(, $n: T)*", "$(, $n: T)*"],
+    ["$($n: T),+ $(,)?", "$($n: T),+", "$(,)?"],
+    [
+      "$($($n: T /* gap */),*),*",
+      "$($($n: T /* gap */),*),*",
+      "$($n: T /* gap */),*",
+    ],
+  ]) {
+    const source = `macro_rules! m { () => { struct S { ${fields} } } }`;
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    const runs = root.descendantsOfType("transcriber_repetition");
+    assert.deepEqual(
+      runs.map((node) => node.text),
+      repeated,
+      fields,
+    );
+    const [reference] = root.descendantsOfType("macro_reference");
+    assert.equal(reference.text, "$n", fields);
+    assert.equal(reference.parent?.type, "transcriber_repetition", fields);
+    for (const run of runs) {
+      const separator = run.childForFieldName("separator");
+      const operator = run.childForFieldName("operator");
+      const end = source.indexOf(run.text) + run.text.length;
+      assert.equal(operator?.startIndex, end - 1, fields);
+      assert.equal(operator?.endIndex, end, fields);
+      assert.equal(
+        separator?.startIndex,
+        run.text.at(-2) === "," ? end - 2 : undefined,
+        fields,
+      );
+    }
+  }
+});
+
+test("Rust syntax and inner macro names do not change the kind of nested groups", () => {
+  const parser = createParser();
+  for (const body of [
+    "let first = a + !b; {|| {} != x::} <-; let last = c;",
+    "crate::first!(r#second![inner!{ let x = a; @ /// docs\nfn inside(){} }])",
+    "macro_rules! inner { () => { /** docs */ fn f() {} } }",
+    "impl T { #[inline] fn f(x: &U) { if x { g() } else { h() } } }",
+    "match x { p => a, q => b }",
+  ]) {
+    for (const [source, type] of [
+      [`m!{${body}}`, "delim_token_tree"],
+      [`macro_rules! m { () => {${body}} }`, "macro_transcriber"],
+      [`macro_rules! m { (${body}) => {} }`, "macro_matcher"],
+    ]) {
+      const root = parser.parse(source).rootNode;
+      assert.equal(root.hasError, false, source);
+      const groups = root.descendantsOfType(type);
+      assert.equal(groups[0].text.slice(1, -1), body);
+      const leaves = [
+        "identifier",
+        "raw_identifier",
+        "outer_line_doc",
+        "outer_block_doc",
+      ];
+      for (const nested of groups) {
+        for (const node of nested.namedChildren) {
+          assert.ok(
+            node.type === type || leaves.includes(node.type),
+            `${source}: ${node.type}`,
+          );
+        }
+      }
+    }
+  }
+});
+
+test("A macro input keeps the same tokens in item, expression, type and pattern positions", () => {
+  for (const source of [
+    "m!(api::f(a + b * c));",
+    "fn demo(){let _ = m!(api::f(a + b * c));}",
+    "type Alias = m!(api::f(a + b * c));",
+    "fn demo(){let m!(api::f(a + b * c)) = value;}",
+  ]) {
+    const root = createParser().parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    const macro = root.descendantsOfType([
+      "macro_invocation",
+      "macro_invocation_semi",
+    ])[0];
+    const tree = macro.childForFieldName("tree");
+    assert.ok(tree);
+    assert.deepEqual(
+      tree.children.map((node) => node.type),
+      ["(", "identifier", "::", "identifier", "delim_token_tree", ")"],
+      source,
+    );
+    const group = tree.lastNamedChild;
+    assert.equal(group?.text, "(a + b * c)");
+    assert.deepEqual(
+      group.children.map((node) => node.type),
+      ["(", "identifier", "+", "identifier", "*", "identifier", ")"],
+      source,
+    );
+  }
+});
+
+test("Macro punctuation retains its whole source range in calls and transcribers", () => {
+  for (const [input, punctuation] of [
+    ["S<-1>", "<-"],
+    ["A<<B as T>::C>", "<<"],
+    ["Vec<Vec<T>>", ">>"],
+    ["type A = &&T;", "&&"],
+    ["|x||y| x + y", "||"],
+    ["struct S<T: A+=B>(T);", "+="],
+  ]) {
+    for (const source of [
+      `m!{ ${input} } fn after(){}`,
+      `macro_rules! m { () => { ${input} } } fn after(){}`,
+    ]) {
+      const root = createParser().parse(source).rootNode;
+      assert.equal(root.hasError, false, source);
+      const position = source.indexOf(punctuation);
+      const token = root.descendantForIndex(
+        position,
+        position + punctuation.length,
+      );
+      assert.deepEqual(
+        [token.type, token.text, token.childCount],
+        [punctuation, punctuation, 0],
+        source,
+      );
+      assert.equal(root.lastNamedChild?.text, "fn after(){}");
+    }
+  }
+});
+
+test("An unfinished path and its neighbors keep all punctuation in the outer token tree", () => {
+  const root = createParser().parse(
+    "m!{ f(module::g(x), h(y)); path:: @ ; g(y); } fn after(){}",
+  ).rootNode;
+  assert.equal(root.hasError, false);
+  assert.equal(root.lastNamedChild?.text, "fn after(){}");
+  const group = root
+    .descendantsOfType("macro_invocation_semi")[0]
+    .childForFieldName("tree");
+  assert.deepEqual(
+    group?.children.map((node) => [node.type, node.text]),
+    [
+      ["{", "{"],
+      ["identifier", "f"],
+      ["delim_token_tree", "(module::g(x), h(y))"],
+      [";", ";"],
+      ["identifier", "path"],
+      ["::", "::"],
+      ["@", "@"],
+      [";", ";"],
+      ["identifier", "g"],
+      ["delim_token_tree", "(y)"],
+      [";", ";"],
+      ["}", "}"],
+    ],
+  );
+});
 
 test("Crossed delimiters inside nested braces preserve the macro and the following function across edits", () => {
   for (const [open, close] of [
@@ -73,7 +336,7 @@ test("A crossed delimiter in a macro expression keeps later functions in their e
   }
 });
 
-test("A function inside a deeply nested macro stays within the token tree after an edit", () => {
+test("A deeply nested macro keeps function tokens in their original group after an edit", () => {
   const depth = 1024;
   const source = `m!${"([".repeat(depth)}fn inside(){}${"])".repeat(depth)};\nfn after(){}`;
   const parser = createParser();
@@ -92,6 +355,10 @@ test("A function inside a deeply nested macro stays within the token tree after 
       assert.equal(group.type, "delim_token_tree");
     }
     assert.equal(group.text, "[fn edited(){}]");
+    assert.deepEqual(
+      group.namedChildren.map((node) => node.type),
+      ["identifier", "delim_token_tree", "delim_token_tree"],
+    );
   }
 });
 
@@ -106,15 +373,19 @@ test("A missing function name preserves the float and its parts in an unfinished
     const literal = result.rootNode.descendantsOfType("float_literal")[0];
     assert.ok(literal);
     assert.deepEqual(
-      literal.children.map((child) => [child.type, child.text]),
+      literal.children.map((child, index) => [
+        literal.fieldNameForChild(index),
+        child.type,
+        child.text,
+      ]),
       [
-        ["number_digits", "1"],
-        ["decimal_point", "."],
-        ["number_digits", "5"],
-        ["exponent_marker", "E"],
-        ["exponent_sign", "-"],
-        ["number_digits", "2"],
-        ["literal_suffix", "f64"],
+        ["integer", "number_digits", "1"],
+        [undefined, "decimal_point", "."],
+        ["fraction", "number_digits", "5"],
+        [undefined, "exponent_marker", "E"],
+        [undefined, "exponent_sign", "-"],
+        ["exponent_digits", "number_digits", "2"],
+        [undefined, "literal_suffix", "f64"],
       ],
     );
   }
@@ -309,11 +580,11 @@ test("Editing attribute arguments exposes one input and leaves the equals sign u
   }
 });
 
-test("A jump followed by an angle switches between an operator and a qualified path after an edit", () => {
+test("Completing and truncating a qualified path repairs and breaks a jump value", () => {
   for (const jump of ["return", "break", "break /*gap*/ 'l"]) {
-    for (const [start, tail, binary] of [
-      ["<T", " as U>::f", "comparison_expression"],
-      ["<<T", ">::U>::f", "arithmetic_or_logical_expression"],
+    for (const [start, tail] of [
+      ["<T", " as U>::f"],
+      ["<<T", ">::U>::f"],
     ]) {
       const parser = createParser();
       let source = `fn f(){'l: loop { ${jump} ${start}; }}`;
@@ -323,35 +594,27 @@ test("A jump followed by an angle switches between an operator and a qualified p
         source = replace(tree, source, before, `${suffix};`);
         tree = parser.parse(source, tree);
         const fresh = createParser().parse(source);
-        assert.equal(tree.rootNode.hasError, false, source);
+        assert.equal(tree.rootNode.hasError, !suffix, source);
         assert.deepEqual(
           snapshot(tree.rootNode),
           snapshot(fresh.rootNode),
           source,
         );
+        if (!suffix) continue;
         const [node] = tree.rootNode.descendantsOfType(
           jump === "return" ? "return_expression" : "break_expression",
         );
         const value = node.childForFieldName("value");
-        if (suffix) {
-          assert.ok(value);
-          assert.equal(value.type, "path_expression");
-          assert.equal(
-            value.namedChild(0)?.type,
-            "qualified_path_in_expression",
-          );
-          assert.equal(value.text, start + tail);
-        } else {
-          assert.equal(value, null);
-          assert.equal(node.parent?.type, binary);
-          assert.equal(node.parent?.childForFieldName("left")?.text, jump);
-        }
+        assert.ok(value);
+        assert.equal(value.type, "path_expression");
+        assert.equal(value.namedChild(0)?.type, "qualified_path_in_expression");
+        assert.equal(value.text, start + tail);
       }
     }
   }
 });
 
-test("An angle after a block arm starts either a comparison or the next path pattern", () => {
+test("Completing the qualified pattern after a block arm restores the next arm", () => {
   const parser = createParser();
   let source = "fn f(){match x { _ => {} <T }}";
   let tree = parser.parse(source);
@@ -362,21 +625,18 @@ test("An angle after a block arm starts either a comparison or the next path pat
   ]) {
     source = replace(tree, source, before, after);
     tree = parser.parse(source, tree);
-    assert.equal(tree.rootNode.hasError, false, source);
+    assert.equal(tree.rootNode.hasError, !pattern, source);
     assert.deepEqual(
       snapshot(tree.rootNode),
       snapshot(createParser().parse(source).rootNode),
     );
+    if (!pattern) continue;
     const [match] = tree.rootNode.descendantsOfType("match_expression");
     const arms = match.namedChildren.filter((n) => n.type === "match_arm");
-    assert.equal(arms.length, pattern ? 2 : 1);
+    assert.equal(arms.length, 2);
     const value = arms[0].childForFieldName("value");
-    assert.equal(
-      value?.type,
-      pattern ? "block_expression" : "comparison_expression",
-    );
-    if (pattern)
-      assert.equal(arms[1].childForFieldName("pattern")?.text, pattern);
+    assert.equal(value?.type, "block_expression");
+    assert.equal(arms[1].childForFieldName("pattern")?.text, pattern);
   }
 });
 
@@ -411,12 +671,152 @@ test("Closures and valued jumps keep comparisons inside their operands across ed
   }
 });
 
-test("Ungrouped comparison and range chains remain errors inside closures and valued jumps", () => {
+test("A second range wraps a closure or valued jump while a comparison chain requires grouping", () => {
   const parser = createParser();
   for (const head of ["||", "return", "break"]) {
-    for (const operand of ["a == b == c", "a..b..c"]) {
-      const source = `fn f(){loop {let _ = ${head} ${operand};}}`;
-      assert.equal(parser.parse(source).rootNode.hasError, true, source);
+    const tree = parser.parse(`fn f(){loop {let _ = ${head} a..b..c;}}`);
+    assert.equal(tree.rootNode.hasError, false);
+    const range = tree.rootNode.descendantsOfType("range_expression")[0];
+    assert.equal(range.childForFieldName("start")?.text, `${head} a..b`);
+    assert.equal(range.childForFieldName("end")?.text, "c");
+    assert.equal(
+      parser.parse(`fn f(){loop {let _ = ${head} a == b == c;}}`).rootNode
+        .hasError,
+      true,
+    );
+  }
+});
+
+test("Parenthesizing a range result preserves the grouping of its following operator", () => {
+  for (const [expression, left, field, parent] of [
+    ["x = a..b..c", "x = a..b", "start", "range_expression"],
+    ["x = ..y = z", "x = ..y", "left", "assignment_expression"],
+    ["|| a..b = c", "|| a..b", "left", "assignment_expression"],
+    ["break .. + b", "break ..", "left", "arithmetic_or_logical_expression"],
+    ["|| .. as u8", "|| ..", "value", "type_cast_expression"],
+    ["_ = .. as u8", "_ = ..", "value", "type_cast_expression"],
+    ["{} == .. + m", "{} == ..", "left", "arithmetic_or_logical_expression"],
+  ]) {
+    for (const grouped of [false, true]) {
+      const operand = grouped ? `(${left})` : left;
+      const source = `fn f(){let _ = ${expression.replace(left, operand)};}`;
+      const root = createParser().parse(source).rootNode;
+      assert.equal(root.hasError, false, source);
+      const value = root
+        .descendantsOfType("let_statement")[0]
+        .childForFieldName("value");
+      assert.equal(value?.type, parent, source);
+      assert.equal(value?.childForFieldName(field)?.text, operand, source);
+    }
+  }
+});
+
+test("Adding an if body leaves the first block in the jump value", () => {
+  for (const jump of ["return", "break"]) {
+    for (const [operand, type, error] of [
+      ["..", "range_expression", false],
+      ["<T>::f", "struct_expression", true],
+    ]) {
+      const parser = createParser();
+      const source = `fn f(){if ${jump} ${operand} {}}`;
+      const tree = parser.parse(source);
+      assert.equal(tree.rootNode.hasError, true, source);
+      assert.equal(
+        tree.rootNode
+          .descendantsOfType("if_expression")[0]
+          ?.childForFieldName("consequence"),
+        undefined,
+      );
+      const initialValue = tree.rootNode
+        .descendantsOfType(`${jump}_expression`)[0]
+        .childForFieldName("value");
+      assert.equal(initialValue?.type, type);
+      assert.equal(initialValue?.text, `${operand} {}`);
+      if (operand === "..")
+        assert.equal(initialValue?.childForFieldName("end")?.text, "{}");
+      const repaired = replace(tree, source, "{}}", "{} {42}}");
+      const edited = parser.parse(repaired, tree);
+      const fresh = createParser().parse(repaired);
+      assert.deepEqual(
+        snapshot(edited.rootNode),
+        snapshot(fresh.rootNode),
+        repaired,
+      );
+      assert.equal(edited.rootNode.hasError, error, repaired);
+      const branch = edited.rootNode.descendantsOfType("if_expression")[0];
+      assert.equal(branch.childForFieldName("consequence")?.text, "{42}");
+      const value = branch
+        .descendantsOfType(`${jump}_expression`)[0]
+        .childForFieldName("value");
+      assert.equal(value?.type, type);
+      assert.equal(value?.text, `${operand} {}`);
+    }
+  }
+});
+
+test("Grouping a dyn type distinguishes a return bound and a cast operand from their outer operators", () => {
+  for (const { source, type, outerType, field, text } of [
+    {
+      source: "type F = dyn Fn(u8) -> (dyn X + Send);",
+      type: "dyn X",
+      outerType: "trait_object_type",
+      field: null,
+      text: "Fn(u8) -> (dyn X) + Send",
+    },
+    {
+      source: "fn f(){let _ = x as (dyn T + Send);}",
+      type: "dyn T",
+      outerType: "arithmetic_or_logical_expression",
+      field: "right",
+      text: "Send",
+    },
+  ]) {
+    const parser = createParser();
+    let current = source;
+    let tree = parser.parse(current);
+    assert.equal(tree.rootNode.hasError, false);
+    const bounds = tree.rootNode.descendantsOfType("parenthesized_type")[0];
+    assert.equal(
+      bounds.descendantsOfType("bounds")[0].text,
+      `${type.slice(4)} + Send`,
+    );
+    const ungrouped = `${type} + Send`;
+    const outside = field ? `(x as ${type}) + Send` : `(${type}) + Send`;
+    for (const [before, after, error] of [
+      [`(${ungrouped})`, ungrouped, true],
+      [field ? `x as ${ungrouped}` : ungrouped, outside, false],
+    ]) {
+      current = replace(tree, current, before, after);
+      tree = parser.parse(current, tree);
+      assert.equal(tree.rootNode.hasError, error, current);
+      assert.deepEqual(
+        snapshot(tree.rootNode),
+        snapshot(createParser().parse(current).rootNode),
+      );
+    }
+    const owner = tree.rootNode.descendantsOfType(outerType)[0];
+    const child = field
+      ? owner.childForFieldName(field)
+      : owner.descendantsOfType("bounds")[0];
+    assert.equal(child?.text, text);
+  }
+});
+
+test("Join controls extend ordinary and raw identifier names only after their first character", () => {
+  for (const joiner of ["\u200c", "\u200d"]) {
+    for (const prefix of ["", "r#"]) {
+      for (const name of [`a${joiner}b`, `a${joiner}`, `${joiner}ab`]) {
+        const spelling = prefix + name;
+        const root = createParser().parse(`fn ${spelling}() {}`).rootNode;
+        assert.equal(root.hasError, name.startsWith(joiner), spelling);
+        if (!root.hasError) {
+          const node = root
+            .descendantsOfType("function")[0]
+            .childForFieldName("name");
+          assert.equal(node?.type, prefix ? "raw_identifier" : "identifier");
+          assert.equal(node?.text, spelling);
+        }
+      }
     }
   }
 });
@@ -556,7 +956,7 @@ test("An underscore can discard a value only at an assignee position", () => {
   }
 });
 
-test("Removing a struct base expression from an assignment makes the target incomplete", () => {
+test("Removing a struct base value keeps the assignment target and its trailing dots", () => {
   for (const target of [
     "S { ..base }",
     "S { a, ..base }",
@@ -569,11 +969,18 @@ test("Removing a struct base expression from an assignment makes the target inco
     assert.equal(tree.rootNode.hasError, false, target);
     const base = tree.rootNode.descendantsOfType("struct_base")[0];
     assert.equal(base.text, "..base");
-    const broken = replace(tree, src, "..base", "..");
-    const edited = parser.parse(broken, tree);
-    assert.equal(edited.rootNode.hasError, true, broken);
-    assert.equal(createParser().parse(broken).rootNode.hasError, true, broken);
-    const repaired = replace(edited, broken, "..", "..base");
+    const shortened = replace(tree, src, "..base", "..");
+    const edited = parser.parse(shortened, tree);
+    assert.equal(edited.rootNode.hasError, false, shortened);
+    assert.equal(
+      edited.rootNode.descendantsOfType("struct_base")[0].text,
+      "..",
+    );
+    assert.deepEqual(
+      snapshot(edited.rootNode),
+      snapshot(createParser().parse(shortened).rootNode),
+    );
+    const repaired = replace(edited, shortened, "..", "..base");
     assert.deepEqual(
       snapshot(parser.parse(repaired, edited).rootNode),
       snapshot(createParser().parse(src).rootNode),

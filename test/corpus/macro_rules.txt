@@ -70,3 +70,228 @@ macro_rules! m { () => {$()* $( $ ),+} }
         transcriber: (macro_transcriber
           (transcriber_repetition)
           (transcriber_repetition))))))
+
+==================
+A fragment specifier leaves a reference and a number separate in the transcriber
+==================
+macro_rules! inc { ($x:expr) => { $x + 1 } }
+---
+
+(crate
+  (item
+    (macro_rules_definition
+      name: (identifier)
+      (macro_rule
+        matcher: (macro_matcher
+          (macro_binding
+            name: (identifier)
+            fragment: (macro_frag_spec)))
+        transcriber: (macro_transcriber
+          (macro_reference
+            name: (identifier))
+          (integer_literal
+            integer: (number_digits)))))))
+
+==================
+A repetition owns its separator and a nested transcriber owns its reference
+:cst
+==================
+macro_rules! list { ($($x:expr),*) => { $(f($x)),* } }
+---
+
+0:0  - 0:54   crate
+0:0  - 0:54     item
+0:0  - 0:54       macro_rules_definition
+0:0  - 0:11         "macro_rules"
+0:11 - 0:12         "!"
+0:13 - 0:17         name: identifier `list`
+0:18 - 0:19         "{"
+0:20 - 0:52         macro_rule
+0:20 - 0:34           matcher: macro_matcher
+0:20 - 0:21             "("
+0:21 - 0:33             matcher_repetition
+0:21 - 0:22               "$"
+0:22 - 0:23               "("
+0:23 - 0:30               macro_binding
+0:23 - 0:24                 "$"
+0:24 - 0:25                 name: identifier `x`
+0:25 - 0:26                 ":"
+0:26 - 0:30                 fragment: macro_frag_spec
+0:26 - 0:30                   "expr"
+0:30 - 0:31               ")"
+0:31 - 0:32               ","
+0:32 - 0:33               "*"
+0:33 - 0:34             ")"
+0:35 - 0:37           "=>"
+0:38 - 0:52           transcriber: macro_transcriber
+0:38 - 0:39             "{"
+0:40 - 0:50             transcriber_repetition
+0:40 - 0:41               "$"
+0:41 - 0:42               "("
+0:42 - 0:43               identifier `f`
+0:43 - 0:47               macro_transcriber
+0:43 - 0:44                 "("
+0:44 - 0:46                 macro_reference
+0:44 - 0:45                   "$"
+0:45 - 0:46                   name: identifier `x`
+0:46 - 0:47                 ")"
+0:47 - 0:48               ")"
+0:48 - 0:49               ","
+0:49 - 0:50               "*"
+0:51 - 0:52             "}"
+0:53 - 0:54         "}"
+
+==================
+A dollar introduces a reference only in the transcribed group
+==================
+macro_rules! m { ($x:tt) => { inner!(@ $x => q) } }
+inner!(@ $x => q);
+---
+
+(crate
+  (item
+    (macro_rules_definition
+      name: (identifier)
+      (macro_rule
+        matcher: (macro_matcher
+          (macro_binding
+            name: (identifier)
+            fragment: (macro_frag_spec)))
+        transcriber: (macro_transcriber
+          (identifier)
+          (macro_transcriber
+            (macro_reference
+              name: (identifier))
+            (identifier))))))
+  (item
+    (macro_invocation_semi
+      path: (simple_path
+        (identifier))
+      tree: (delim_token_tree
+        (identifier)
+        (identifier)))))
+
+==================
+An invalid dollar inside a nested transcriber requires recovery
+:error
+==================
+macro_rules! m { () => { inner!($+) } }
+---
+
+==================
+Transcribed names and references belong to their nearest delimiter group
+==================
+macro_rules! make { ($n:ident, $p:pat, $t:ty) => { fn $n($p: $t) { $p } } }
+---
+
+(crate
+  (item
+    (macro_rules_definition
+      name: (identifier)
+      (macro_rule
+        matcher: (macro_matcher
+          (macro_binding
+            name: (identifier)
+            fragment: (macro_frag_spec))
+          (macro_binding
+            name: (identifier)
+            fragment: (macro_frag_spec))
+          (macro_binding
+            name: (identifier)
+            fragment: (macro_frag_spec)))
+        transcriber: (macro_transcriber
+          (macro_reference
+            name: (identifier))
+          (macro_transcriber
+            (macro_reference
+              name: (identifier))
+            (macro_reference
+              name: (identifier)))
+          (macro_transcriber
+            (macro_reference
+              name: (identifier))))))))
+
+==================
+A nested macro definition spelling keeps the outer transcriber context
+==================
+macro_rules! m { () => { macro_rules! n { ($a:tt) => { $a + 1 } } } }
+---
+
+(crate
+  (item
+    (macro_rules_definition
+      name: (identifier)
+      (macro_rule
+        matcher: (macro_matcher)
+        transcriber: (macro_transcriber
+          (identifier)
+          (identifier)
+          (macro_transcriber
+            (macro_transcriber
+              (macro_reference
+                name: (identifier))
+              (identifier))
+            (macro_transcriber
+              (macro_reference
+                name: (identifier))
+              (integer_literal
+                integer: (number_digits)))))))))
+
+==================
+The crate reference and the following reference stay separate before a group
+==================
+macro_rules! apply { ($f:ident, $x:expr) => { $crate::$f($x) } }
+---
+
+(crate
+  (item
+    (macro_rules_definition
+      name: (identifier)
+      (macro_rule
+        matcher: (macro_matcher
+          (macro_binding
+            name: (identifier)
+            fragment: (macro_frag_spec))
+          (macro_binding
+            name: (identifier)
+            fragment: (macro_frag_spec)))
+        transcriber: (macro_transcriber
+          (macro_reference)
+          (macro_reference
+            name: (identifier))
+          (macro_transcriber
+            (macro_reference
+              name: (identifier))))))))
+
+==================
+A matcher preserves dollar crate and a trailing literal dollar
+==================
+macro_rules! m { ($crate:ident) => {}; ($) => {}; }
+---
+
+(crate
+  (item
+    (macro_rules_definition
+      name: (identifier)
+      (macro_rule
+        matcher: (macro_matcher
+          (identifier))
+        transcriber: (macro_transcriber))
+      (macro_rule
+        matcher: (macro_matcher)
+        transcriber: (macro_transcriber)))))
+
+==================
+A matcher repetition can contain a literal dollar before its closing parenthesis
+==================
+macro_rules! m { ($($)*) => {}; }
+---
+
+(crate
+  (item
+    (macro_rules_definition
+      name: (identifier)
+      (macro_rule
+        matcher: (macro_matcher
+          (matcher_repetition))
+        transcriber: (macro_transcriber)))))

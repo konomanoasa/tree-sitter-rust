@@ -1,8 +1,97 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createParser, replace, snapshot } from "./support/parser.js";
+import { snapshot } from "./support/cst.js";
+import { createParser, replace } from "./support/parser.js";
 
 const cases = [
+  {
+    name: "Editing nested macro input preserves operators and delimiter groups",
+    initial: "m!{inner!(let ([x::(0)] >>))} fn after(){}",
+    edits: [
+      ["let ([x::(0)] >>)", "let x = 1;", false],
+      ["let x = 1;", "x + !y", false],
+      ["!y", "", false],
+      ["x + ", "other!(x + !y)", false],
+      ["inner!", "inner !=", false],
+      ["inner !=", "inner!", false],
+    ],
+  },
+  {
+    name: "Tokens can be inserted beside a chain of nested groups",
+    initial: "m!((((a + b)))); fn after(){}",
+    edits: [
+      ["((a + b))", "((a + b)) * c", false],
+      [" * c", "", false],
+      ["a + b", "r#path::", false],
+      ["r#path::", "&mut 名前", false],
+    ],
+  },
+  {
+    name: "Incomplete arithmetic in macro input stays valid until a delimiter is lost",
+    initial: "fn f(){let _ = m!(f(a + b));}",
+    edits: [
+      ["a + b", "a +", false],
+      ["a +", "a + b", false],
+      ["f(a + b)", "f(a + b", true],
+      ["b);", "b));", false],
+    ],
+  },
+  {
+    name: "A bang behind a path turns a call, a pattern or a type into a macro invocation",
+    initial: "fn f(a::b(c): d){std::println(x); let a::b(c) = x as a::b(c);}",
+    edits: [
+      ["println(x)", "println!(x)", false],
+      ["f(a::b(c)", "f(a::b!(c)", false],
+      ["let a::b(c)", "let a::b!(c)", false],
+      ["as a::b(c)", "as a::b!(c)", false],
+      ["println!(x)", "println(x)", false],
+    ],
+  },
+  {
+    name: "A dollar changes role when an invocation becomes a rule and back",
+    initial: "m!{ () => { inner!($x + 1) } }",
+    edits: [
+      ["m!", "macro_rules! m", false],
+      ["$x + 1", "$($x),*", false],
+      ["macro_rules! m", "m!", false],
+      ["$($x),*", "$+", false],
+      ["m!", "macro_rules! m", true],
+      ["$+", "$x", false],
+    ],
+  },
+  {
+    name: "A repetition survives edits to surrounding tokens and repairs to its separator",
+    initial:
+      "macro_rules! m { () => { struct S { $($n:$t),* } } } fn after(){}",
+    edits: [
+      ["struct S", "S", false],
+      ["S {", "let S {", false],
+      [",* }", ",* } = value;", false],
+      ["let S {", "struct S {", false],
+      [" = value;", "", false],
+      ["$n:$t", "$n:", false],
+      ["$n:", "$n: &$l T", false],
+      ["),*", ",)*", false],
+      [",)*", "),?", true],
+      ["),?", "),+", false],
+      ["),+", ",+", true],
+      [",+", "),+", false],
+      ["$($n: &$l T),+", "$n: &$l T", false],
+    ],
+  },
+  {
+    name: "Adjacent references and nested groups preserve transcriber boundaries across edits",
+    initial: "macro_rules! m { () => { fn f(x: &$t) { if $c $b } } }",
+    edits: [
+      ["&$t", "&$l $t", false],
+      ["$l $t", "$l mut T", false],
+      ["$b", "$b /* gap */ else $alt", false],
+      [" /* gap */ else $alt", "; g();", false],
+      ["{ if $c $b; g(); }", "$body", false],
+      ["$body", "{ $($p;)* $value }", false],
+      ["$($p;)*", "$p;", false],
+    ],
+  },
   {
     name: "Editing numeric parts revalidates the radix, exponent and type suffix",
     initial: "fn f(){0xff_u8}",
@@ -77,10 +166,10 @@ const cases = [
     ],
   },
   {
-    name: "Editing a range endpoint can turn a borrow into the next condition",
+    name: "Editing a range endpoint can turn a borrow into an invalid let operand",
     initial: "fn f(){if .. &&x {}}",
     edits: [
-      ["&&x", "&& let _ = x", false],
+      ["&&x", "&& let _ = x", true],
       ["&& let _ = x", "/* gap */", false],
       ["/* gap */", "&&x", false],
     ],
@@ -171,16 +260,12 @@ const cases = [
     ],
   },
   {
-    name: "Adding and removing an arrow after a block-like arm value splits and rejoins the arms",
-    initial: "fn f(){match x {0 => {} - 1 }}",
+    name: "Removing and restoring the arrow after a block arm breaks and repairs the next arm",
+    initial: "fn f(){match x {0 => {} -1 => 1 }}",
     edits: [
-      ["}}", "=> 1 }}", false],
-      ["=> 1 }}", "}}", false],
-      ["{} - 1", "if a {} else {} -1..=2", false],
-      ["}}", "if |a, b| x => 1 }}", false],
-      ["if |a, b| x => 1 }}", "}}", false],
-      ["if a {} else {} -1..=2", "match y {} | &a", false],
-      ["}}", "=> 1 }}", false],
+      ["-1 => 1", "-1", true],
+      ["-1", "-1..=2 if ok => 1", false],
+      ["-1..=2 if ok => 1", "[x] => x", false],
     ],
   },
   {
@@ -193,12 +278,22 @@ const cases = [
     ],
   },
   {
-    name: "Editing a const argument changes which following types can be accepted",
+    name: "A cast to a generic trait object ends before a comparison or shift",
+    initial: "fn f(){let _ = x as dyn Trait /* gap */ <T> < y;}",
+    edits: [
+      ["<T> < y", "<T> << y", false],
+      ["<T> << y", "<< y", true],
+      ["<< y", "<= y", false],
+      ["<= y", "<T> < y", false],
+    ],
+  },
+  {
+    name: "Editing mixed const and type arguments preserves source order",
     initial: "type A = F<N, (), Item = U>;",
     edits: [
-      ["N", "{1}", true],
+      ["N", "{1}", false],
       ["()", "N", false],
-      ["N", "N::T", true],
+      ["N", "N::T", false],
       ["N::T", "((_))", false],
     ],
   },
@@ -213,10 +308,10 @@ const cases = [
     ],
   },
   {
-    name: "An attributed argument block becomes invalid as a method receiver",
+    name: "An attributed argument block can become a method receiver",
     initial: "fn f(){g({#![a] 1u8})}",
     edits: [
-      ["1u8}", "1u8}.count_ones()", true],
+      ["1u8}", "1u8}.count_ones()", false],
       ["#![a] ", "", false],
       [".count_ones()", "", false],
     ],
@@ -301,6 +396,21 @@ test("Editing the middle function reuses the preceding function subtree", () => 
 test("A local type, delimiter or literal error leaves the next function outside the error", () => {
   for (const [start, complete, incomplete] of [
     ["struct S{x:u8}\nfn after(){}", ":u8}", ":}"],
+    [
+      "macro_rules! m { () => { fn f($($x:$t),*) {} } } fn after(){}",
+      ",*)",
+      ",*",
+    ],
+    [
+      "macro_rules! m { () => { struct S { $($n:$t),* } } } fn after(){}",
+      "),*",
+      ",*",
+    ],
+    [
+      "macro_rules! m { () => { struct S { $($n:$t),* } } } fn after(){}",
+      "),*",
+      "),",
+    ],
     ["m!{()}\nfn after(){}", "()}", "(}"],
     ["m!([x]);\nfn after(){}", "])", ")]"],
     ["m!([(x)y]);\nfn after(){}", "y])", "y)]"],

@@ -99,6 +99,63 @@ mod m { fn f() { first!{$+}; second!{} last!{} /* tail */ } item!{} }
           tree: (delim_token_tree))))))
 
 ==================
+A macro item takes a path in the file and in the bodies of other items
+==================
+a::b!();
+mod m { ::c::d! {} }
+impl S { self::e![]; }
+trait T { a::b::c! {} }
+extern "C" { a::b!(); }
+---
+
+(crate
+  (item
+    (macro_invocation_semi
+      path: (simple_path
+        (identifier)
+        (identifier))
+      tree: (delim_token_tree)))
+  (item
+    (module
+      name: (identifier)
+      (item
+        (macro_invocation_semi
+          path: (simple_path
+            (identifier)
+            (identifier))
+          tree: (delim_token_tree)))))
+  (item
+    (inherent_impl
+      type: (type_path
+        (type_path_segment
+          (identifier)))
+      (associated_item
+        (macro_invocation_semi
+          path: (simple_path
+            (identifier))
+          tree: (delim_token_tree)))))
+  (item
+    (trait_item
+      name: (identifier)
+      (associated_item
+        (macro_invocation_semi
+          path: (simple_path
+            (identifier)
+            (identifier)
+            (identifier))
+          tree: (delim_token_tree)))))
+  (item
+    (extern_block
+      (string_literal
+        (string_content))
+      (external_item
+        (macro_invocation_semi
+          path: (simple_path
+            (identifier)
+            (identifier))
+          tree: (delim_token_tree))))))
+
+==================
 A parenthesized macro item missing its semicolon needs recovery
 :error
 ==================
@@ -118,3 +175,235 @@ A name starting with crate after a dollar cannot split off a keyword
 ==================
 use $crateas Name;
 ---
+
+==================
+An identifier and a parenthesized token tree preserve every operator
+:cst
+==================
+m!(f(a + b * c));
+---
+
+0:0  - 0:17   crate
+0:0  - 0:17     item
+0:0  - 0:17       macro_invocation_semi
+0:0  - 0:1          path: simple_path
+0:0  - 0:1            identifier `m`
+0:1  - 0:2          "!"
+0:2  - 0:16         tree: delim_token_tree
+0:2  - 0:3            "("
+0:3  - 0:4            identifier `f`
+0:4  - 0:15           delim_token_tree
+0:4  - 0:5              "("
+0:5  - 0:6              identifier `a`
+0:7  - 0:8              "+"
+0:9  - 0:10             identifier `b`
+0:11 - 0:12             "*"
+0:13 - 0:14             identifier `c`
+0:14 - 0:15             ")"
+0:15 - 0:16           ")"
+0:16 - 0:17         ";"
+
+==================
+A semicolon in macro input leaves the next name and groups in the same tree
+==================
+m! { let x = 1; @ fn inside() {} } fn after() {}
+---
+
+(crate
+  (item
+    (macro_invocation_semi
+      path: (simple_path
+        (identifier))
+      tree: (delim_token_tree
+        (identifier)
+        (integer_literal
+          integer: (number_digits))
+        (identifier)
+        (delim_token_tree)
+        (delim_token_tree))))
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression))))
+
+==================
+A function pointer spelling retains its parenthesized tokens
+==================
+m!(fn(u8) -> bool);
+---
+
+(crate
+  (item
+    (macro_invocation_semi
+      path: (simple_path
+        (identifier))
+      tree: (delim_token_tree
+        (delim_token_tree
+          (identifier))
+        (identifier)))))
+
+==================
+Macro punctuation and numeric tokens keep their lexical boundaries
+:cst
+==================
+m!(&T); m!(a +); m!(a, b); m!(Vec<Vec<T>>); m!(x.0.1);
+---
+
+0:0  - 0:54   crate
+0:0  - 0:7      item
+0:0  - 0:7        macro_invocation_semi
+0:0  - 0:1          path: simple_path
+0:0  - 0:1            identifier `m`
+0:1  - 0:2          "!"
+0:2  - 0:6          tree: delim_token_tree
+0:2  - 0:3            "("
+0:3  - 0:4            "&"
+0:4  - 0:5            identifier `T`
+0:5  - 0:6            ")"
+0:6  - 0:7          ";"
+0:8  - 0:16     item
+0:8  - 0:16       macro_invocation_semi
+0:8  - 0:9          path: simple_path
+0:8  - 0:9            identifier `m`
+0:9  - 0:10         "!"
+0:10 - 0:15         tree: delim_token_tree
+0:10 - 0:11           "("
+0:11 - 0:12           identifier `a`
+0:13 - 0:14           "+"
+0:14 - 0:15           ")"
+0:15 - 0:16         ";"
+0:17 - 0:26     item
+0:17 - 0:26       macro_invocation_semi
+0:17 - 0:18         path: simple_path
+0:17 - 0:18           identifier `m`
+0:18 - 0:19         "!"
+0:19 - 0:25         tree: delim_token_tree
+0:19 - 0:20           "("
+0:20 - 0:21           identifier `a`
+0:21 - 0:22           ","
+0:23 - 0:24           identifier `b`
+0:24 - 0:25           ")"
+0:25 - 0:26         ";"
+0:27 - 0:43     item
+0:27 - 0:43       macro_invocation_semi
+0:27 - 0:28         path: simple_path
+0:27 - 0:28           identifier `m`
+0:28 - 0:29         "!"
+0:29 - 0:42         tree: delim_token_tree
+0:29 - 0:30           "("
+0:30 - 0:33           identifier `Vec`
+0:33 - 0:34           "<"
+0:34 - 0:37           identifier `Vec`
+0:37 - 0:38           "<"
+0:38 - 0:39           identifier `T`
+0:39 - 0:41           ">>"
+0:41 - 0:42           ")"
+0:42 - 0:43         ";"
+0:44 - 0:54     item
+0:44 - 0:54       macro_invocation_semi
+0:44 - 0:45         path: simple_path
+0:44 - 0:45           identifier `m`
+0:45 - 0:46         "!"
+0:46 - 0:53         tree: delim_token_tree
+0:46 - 0:47           "("
+0:47 - 0:48           identifier `x`
+0:48 - 0:49           "."
+0:49 - 0:52           float_literal
+0:49 - 0:50             integer: number_digits `0`
+0:50 - 0:51             decimal_point `.`
+0:51 - 0:52             fraction: number_digits `1`
+0:52 - 0:53           ")"
+0:53 - 0:54         ";"
+
+==================
+Brackets and braces inside an invocation form independent nested token trees
+==================
+m! { a::b!{} #[c] d!{ f(a) @ (b,) (c,) (d + 1) } }
+---
+
+(crate
+  (item
+    (macro_invocation_semi
+      path: (simple_path
+        (identifier))
+      tree: (delim_token_tree
+        (identifier)
+        (identifier)
+        (delim_token_tree)
+        (delim_token_tree
+          (identifier))
+        (identifier)
+        (delim_token_tree
+          (identifier)
+          (delim_token_tree
+            (identifier))
+          (delim_token_tree
+            (identifier))
+          (delim_token_tree
+            (identifier))
+          (delim_token_tree
+            (identifier)
+            (integer_literal
+              integer: (number_digits))))))))
+
+
+==================
+A dot following nested braces stays in the enclosing token tree
+==================
+m! { "a" #[b] c!{}.await; }
+---
+
+(crate
+  (item
+    (macro_invocation_semi
+      path: (simple_path
+        (identifier))
+      tree: (delim_token_tree
+        (string_literal
+          (string_content))
+        (delim_token_tree
+          (identifier))
+        (identifier)
+        (delim_token_tree)))))
+
+==================
+A macro definition inside an invocation has only ordinary tokens and groups
+==================
+m! { macro_rules! n { ($a:tt) => { b + c } } }
+---
+
+(crate
+  (item
+    (macro_invocation_semi
+      path: (simple_path
+        (identifier))
+      tree: (delim_token_tree
+        (identifier)
+        (identifier)
+        (delim_token_tree
+          (delim_token_tree
+            (identifier)
+            (identifier))
+          (delim_token_tree
+            (identifier)
+            (identifier)))))))
+
+==================
+A delimited attribute input keeps nested token trees
+==================
+#[a(f(x))] struct S;
+---
+
+(crate
+  (item
+    (outer_attribute
+      (attr
+        path: (simple_path
+          (identifier))
+        input: (delim_token_tree
+          (identifier)
+          (delim_token_tree
+            (identifier)))))
+    (struct_item
+      name: (identifier))))

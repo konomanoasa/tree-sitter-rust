@@ -149,11 +149,11 @@ fn f() { let (&(0..=5), [(..2), 3..=4]) = v; }
                       (literal_pattern
                         (literal_expression
                           (integer_literal
-                            (number_digits))))
+                            integer: (number_digits))))
                       (literal_pattern
                         (literal_expression
                           (integer_literal
-                            (number_digits)))))))))
+                            integer: (number_digits)))))))))
             (pattern
               (slice_pattern
                 (pattern
@@ -163,17 +163,17 @@ fn f() { let (&(0..=5), [(..2), 3..=4]) = v; }
                         (literal_pattern
                           (literal_expression
                             (integer_literal
-                              (number_digits))))))))
+                              integer: (number_digits))))))))
                 (pattern
                   (range_pattern
                     (literal_pattern
                       (literal_expression
                         (integer_literal
-                          (number_digits))))
+                          integer: (number_digits))))
                     (literal_pattern
                       (literal_expression
                         (integer_literal
-                          (number_digits)))))))))
+                          integer: (number_digits)))))))))
           value: (path_expression
             (path_in_expression
               (path_expr_segment
@@ -184,6 +184,13 @@ An open slice range needs parentheses
 :error
 ==================
 fn f() { let [2..] = v; }
+---
+
+==================
+An open slice range behind one name needs parentheses
+:error
+==================
+fn f() { let [a @ 2..] = v; }
 ---
 
 ==================
@@ -199,3 +206,67 @@ A range pattern bound must be a literal or a path
 ==================
 fn f() { let const {1}..=5 = v; }
 ---
+
+==================
+An open slice range can be an alternative or follow two names
+==================
+fn f() { let [2.. | 1, a @ b @ 3..] = v; }
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (let_statement
+          pattern: (slice_pattern
+            (pattern
+              (range_pattern
+                (literal_pattern
+                  (literal_expression
+                    (integer_literal
+                      integer: (number_digits)))))
+              (literal_pattern
+                (literal_expression
+                  (integer_literal
+                    integer: (number_digits)))))
+            (pattern
+              (identifier_pattern
+                name: (identifier)
+                pattern: (identifier_pattern
+                  name: (identifier)
+                  pattern: (range_pattern
+                    (literal_pattern
+                      (literal_expression
+                        (integer_literal
+                          integer: (number_digits)))))))))
+          value: (path_expression
+            (path_in_expression
+              (path_expr_segment
+                (identifier)))))))))
+
+==================
+An upper-bounded slice range can appear without parentheses
+==================
+fn f(){let [..=2] = xs;}
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (let_statement
+          pattern: (slice_pattern
+            (pattern
+              (range_pattern
+                (literal_pattern
+                  (literal_expression
+                    (integer_literal
+                      integer: (number_digits)))))))
+          value: (path_expression
+            (path_in_expression
+              (path_expr_segment
+                (identifier)))))))))

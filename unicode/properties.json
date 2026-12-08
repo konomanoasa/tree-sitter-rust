@@ -1,9 +1,17 @@
 {
   "version": "17.0.0",
   "sources": [
-    "https://www.unicode.org/Public/17.0.0/ucd/DerivedCoreProperties.txt"
+    "https://www.unicode.org/Public/17.0.0/ucd/DerivedCoreProperties.txt",
+    "https://www.unicode.org/Public/17.0.0/ucd/PropList.txt"
   ],
   "properties": {
+    "Pattern_White_Space": [
+      [9, 13],
+      [32, 32],
+      [133, 133],
+      [8206, 8207],
+      [8232, 8233]
+    ],
     "XID_Continue": [
       [48, 57],
       [65, 90],

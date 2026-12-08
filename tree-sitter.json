@@ -11,7 +11,7 @@
       "external-files": [
         "src/tokens.h",
         "src/tokens.json",
-        "unicode/identifiers.js",
+        "unicode/characters.js",
         "unicode/properties.json",
         "unicode/ranges.js"
       ]
@@ -19,8 +19,8 @@
   ],
   "metadata": {
     "version": "0.4.0",
-    "license": "MIT",
     "description": "Tree-sitter grammar for Rust.",
+    "license": "MIT",
     "links": {
       "repository": "https://github.com/konomanoasa/tree-sitter-rust"
     }

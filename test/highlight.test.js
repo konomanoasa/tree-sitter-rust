@@ -13,6 +13,7 @@ import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 import rust from "@konomanoasa/tree-sitter-rust";
 import Parser from "tree-sitter";
+import { createParser } from "./support/parser.js";
 
 const root = resolve(import.meta.dirname, "..");
 const directory = mkdtempSync(join(tmpdir(), "rust-highlight-"));
@@ -101,6 +102,32 @@ function renderedBytes(source) {
 }
 
 const cases = [
+  {
+    name: "Names in macro input keep the same capture before parentheses and arrows",
+    parts: [
+      ["m", "function.macro"],
+      ["!", special],
+      ["(", bracket],
+      ["compute", "variable"],
+      ["(", bracket],
+      ["a", "variable"],
+      ["+", "operator"],
+      ["b", "variable"],
+      ["))", bracket],
+      [";", delimiter],
+      [" "],
+      ["m", "function.macro"],
+      ["!", special],
+      ["(", bracket],
+      ["compute", "variable"],
+      [" "],
+      ["=>", "operator"],
+      [" "],
+      ["x", "variable"],
+      [")", bracket],
+      [";", delimiter],
+    ],
+  },
   {
     name: "lifetime bounds and loop labels use their owning context",
     parts: [
@@ -275,6 +302,79 @@ const cases = [
     ],
   },
   {
+    name: "A self parameter marks a method only outside macro input",
+    parts: [
+      ["impl", "keyword"],
+      [" "],
+      ["S", "type"],
+      ["{", bracket],
+      ["fn", "keyword.function"],
+      [" "],
+      ["m", "function.method"],
+      ["(", bracket],
+      ["&", "operator"],
+      ["self", "variable.parameter.builtin"],
+      ["){}", bracket],
+      [" "],
+      ["fn", "keyword.function"],
+      [" "],
+      ["f", "function"],
+      ["(){}}", bracket],
+      [" "],
+      ["x", "function.macro"],
+      ["!", special],
+      ["{", bracket],
+      ["impl", "keyword"],
+      [" "],
+      ["S", "variable"],
+      ["{", bracket],
+      ["fn", "keyword.function"],
+      [" "],
+      ["m", "variable"],
+      ["(", bracket],
+      ["&", "operator"],
+      ["self", "variable.builtin"],
+      ["){}", bracket],
+      [" "],
+      ["fn", "keyword.function"],
+      [" "],
+      ["f", "variable"],
+      ["(){}}", bracket],
+      ["}", bracket],
+    ],
+  },
+  {
+    name: "An unsafe attribute keeps its name capture only outside macro input",
+    parts: [
+      ["#", special],
+      ["[", bracket],
+      ["unsafe", "keyword.modifier"],
+      ["(", bracket],
+      ["no_mangle", "attribute"],
+      [")]", bracket],
+      [" "],
+      ["fn", "keyword.function"],
+      [" "],
+      ["f", "function"],
+      ["(){}", bracket],
+      [" "],
+      ["x", "function.macro"],
+      ["!", special],
+      ["{", bracket],
+      ["#", special],
+      ["[", bracket],
+      ["unsafe", "keyword.modifier"],
+      ["(", bracket],
+      ["no_mangle", "variable"],
+      [")]", bracket],
+      [" "],
+      ["fn", "keyword.function"],
+      [" "],
+      ["f", "variable"],
+      ["(){}}", bracket],
+    ],
+  },
+  {
     name: "Attributes, raw field names, generic brackets and comments keep distinct ranges",
     parts: [
       ["#", special],
@@ -356,9 +456,56 @@ for (const { name, parts } of cases) {
   });
 }
 
+test("Lifetimes and labels need a Rust context outside macro input", () => {
+  const tree = createParser().parse(
+    "m!(&'a T); macro_rules! m { ('x) => { fn f(x: &'a T) { 'l: loop { break 'l } } } }",
+  );
+  const root = tree.rootNode;
+  assert.equal(root.hasError, false);
+  assert.deepEqual(
+    root.descendantsOfType("lifetime_token").map((node) => node.text),
+    ["'a", "'x", "'a", "'l", "'l"],
+  );
+  const query = new Parser.Query(rust, rust.HIGHLIGHTS_QUERY);
+  assert.deepEqual(
+    query.captures(root).filter(({ node }) => node.type === "lifetime_token"),
+    [],
+  );
+});
+
+test("Only metavariables receive parameter captures in a transcriber", () => {
+  const parser = createParser();
+  const tree = parser.parse(
+    "macro_rules! m { () => { impl T { fn f(&$l self) $b fn g($arg) $b } struct S { $(x: $t, $n: T),* } } }",
+  );
+  assert.equal(tree.rootNode.hasError, false);
+  const query = new Parser.Query(rust, rust.HIGHLIGHTS_QUERY);
+  assert.deepEqual(
+    query
+      .captures(tree.rootNode)
+      .filter(({ name }) =>
+        [
+          "type",
+          "function.method",
+          "function",
+          "variable.member",
+          "variable.parameter",
+        ].includes(name),
+      )
+      .map(({ name, node }) => [node.text, name]),
+    [
+      ["l", "variable.parameter"],
+      ["b", "variable.parameter"],
+      ["arg", "variable.parameter"],
+      ["b", "variable.parameter"],
+      ["t", "variable.parameter"],
+      ["n", "variable.parameter"],
+    ],
+  );
+});
+
 test("Only standalone parameter bindings receive the parameter capture", () => {
-  const parser = new Parser();
-  parser.setLanguage(rust);
+  const parser = createParser();
   const tree = parser.parse(
     "fn f(arg @ Some(_): T, mut plain: T){|bound @ Some(_), r#type| plain;}",
   );
@@ -374,8 +521,7 @@ test("Only standalone parameter bindings receive the parameter capture", () => {
 });
 
 test("A literal_prefix query selects only the prefix in each prefixed character or string", () => {
-  const parser = new Parser();
-  parser.setLanguage(rust);
+  const parser = createParser();
   const source =
     'm!{b"A" c"" b\'A\' r"\\n" r"#" br##"a"#b"## cr#"字"# r#name \'r#life}';
   const tree = parser.parse(source);
@@ -407,8 +553,7 @@ test("A literal_prefix query selects only the prefix in each prefixed character 
 });
 
 test("An escape_digits query selects only the digits of hex and Unicode escapes", () => {
-  const parser = new Parser();
-  parser.setLanguage(rust);
+  const parser = createParser();
   const source = String.raw`m!{"\u{4_1}\x4142\n" '\u{41}' b'\xFF' b"\x80" c"\u{10_FFFF}" r#"\u{41}\x41"#}`;
   const tree = parser.parse(source);
   assert.equal(tree.rootNode.hasError, false);
@@ -436,8 +581,7 @@ test("An escape_digits query selects only the digits of hex and Unicode escapes"
 });
 
 test("Numeric leaf queries return the original radix, digit runs, exponent and suffix", () => {
-  const parser = new Parser();
-  parser.setLanguage(rust);
+  const parser = createParser();
   const source =
     "m!{0xff_u8 0o_7isize 0b10 1.5E-2f64 1e+_03 0xFE 1_000usize 4. 9名前}";
   const tree = parser.parse(source);
@@ -482,8 +626,7 @@ test("Numeric leaf queries return the original radix, digit runs, exponent and s
 });
 
 test("The continuation capture spans the original CRLF and its trailing whitespace", () => {
-  const parser = new Parser();
-  parser.setLanguage(rust);
+  const parser = createParser();
   const source = 'fn f(){"字\\\r\n \t\nz"}';
   const tree = parser.parse(source);
   assert.equal(tree.rootNode.hasError, false);
@@ -498,8 +641,7 @@ test("The continuation capture spans the original CRLF and its trailing whitespa
 });
 
 test("Never types, rest patterns and struct updates capture the anonymous punctuation leaves", () => {
-  const parser = new Parser();
-  parser.setLanguage(rust);
+  const parser = createParser();
   const root = parser.parse(
     "type Never = !; fn f(x: T) { match x { [..] => 0 }; let y = S { a, ..x }; }",
   ).rootNode;

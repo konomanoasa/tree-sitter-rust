@@ -145,35 +145,35 @@ m!{0b_10u8 0o77 0xff 1. 1.25e-2f32 9E_3 5..8 7.名前}
       tree: (delim_token_tree
         (integer_literal
           (literal_prefix)
-          (number_digits)
+          integer: (number_digits)
           (literal_suffix))
         (integer_literal
           (literal_prefix)
-          (number_digits))
+          integer: (number_digits))
         (integer_literal
           (literal_prefix)
-          (number_digits))
+          integer: (number_digits))
         (float_literal
-          (number_digits)
+          integer: (number_digits)
           (decimal_point))
         (float_literal
-          (number_digits)
+          integer: (number_digits)
           (decimal_point)
-          (number_digits)
+          fraction: (number_digits)
           (exponent_marker)
           (exponent_sign)
-          (number_digits)
+          exponent_digits: (number_digits)
           (literal_suffix))
         (float_literal
-          (number_digits)
+          integer: (number_digits)
           (exponent_marker)
-          (number_digits))
+          exponent_digits: (number_digits))
         (integer_literal
-          (number_digits))
+          integer: (number_digits))
         (integer_literal
-          (number_digits))
+          integer: (number_digits))
         (integer_literal
-          (number_digits))
+          integer: (number_digits))
         (identifier)))))
 
 ==================
@@ -197,20 +197,20 @@ m!{0b1f32 0o7oct 0xFE_tag 1.25u8}
       tree: (delim_token_tree
         (integer_literal
           (literal_prefix)
-          (number_digits)
+          integer: (number_digits)
           (literal_suffix))
         (integer_literal
           (literal_prefix)
-          (number_digits)
+          integer: (number_digits)
           (literal_suffix))
         (integer_literal
           (literal_prefix)
-          (number_digits)
+          integer: (number_digits)
           (literal_suffix))
         (float_literal
-          (number_digits)
+          integer: (number_digits)
           (decimal_point)
-          (number_digits)
+          fraction: (number_digits)
           (literal_suffix))))))
 
 ==================

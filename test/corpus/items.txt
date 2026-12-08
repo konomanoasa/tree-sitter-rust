@@ -112,6 +112,21 @@ const A: &str = "abc"as &str;
 ---
 
 ==================
+A restricted visibility can name a module behind a double colon
+==================
+pub(in ::a::b) struct S;
+---
+
+(crate
+  (item
+    (visibility
+      (simple_path
+        (identifier)
+        (identifier)))
+    (struct_item
+      name: (identifier))))
+
+==================
 Edition 2024 rejects relative restricted visibility
 :error
 ==================
@@ -261,11 +276,203 @@ fn free(self: Box<Self>) {}
 ---
 
 ==================
+A parameter that starts like a receiver cannot be a pattern
+:error
+==================
+fn f(&self: T) {}
+---
+
+==================
+A borrowed receiver can end in a colon
+==================
+impl S { fn f(&self:) {} }
+---
+
+(crate
+  (item
+    (inherent_impl
+      type: (type_path
+        (type_path_segment
+          (identifier)))
+      (associated_item
+        (function
+          name: (identifier)
+          (function_parameters
+            (function_param
+              (self_param)))
+          body: (block_expression))))))
+
+==================
+A borrowed receiver cannot have a type
+:error
+==================
+impl S { fn f(&self: T) {} }
+---
+
+==================
+A typed receiver can have the never type
+==================
+trait T { fn f(self: !) {} }
+---
+
+(crate
+  (item
+    (trait_item
+      name: (identifier)
+      (associated_item
+        (function
+          name: (identifier)
+          (function_parameters
+            (function_param
+              (self_param
+                type: (never_type))))
+          body: (block_expression))))))
+
+==================
+Async precedes safe behind const or without a visibility
+==================
+async safe fn f() {}
+pub const async safe extern "C" fn g() {}
+trait T { async safe fn f(&self); async safe fn g(&self) {} }
+impl T for S { async safe fn f(&self) {} }
+impl S { async safe fn f(&self) {} }
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression)))
+  (item
+    (visibility)
+    (function
+      (string_literal
+        (string_content))
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression)))
+  (item
+    (trait_item
+      name: (identifier)
+      (associated_item
+        (function
+          name: (identifier)
+          (function_parameters
+            (function_param
+              (self_param)))))
+      (associated_item
+        (function
+          name: (identifier)
+          (function_parameters
+            (function_param
+              (self_param)))
+          body: (block_expression)))))
+  (item
+    (trait_impl
+      trait: (type_path
+        (type_path_segment
+          (identifier)))
+      type: (type_path
+        (type_path_segment
+          (identifier)))
+      (associated_item
+        (function
+          name: (identifier)
+          (function_parameters
+            (function_param
+              (self_param)))
+          body: (block_expression)))))
+  (item
+    (inherent_impl
+      type: (type_path
+        (type_path_segment
+          (identifier)))
+      (associated_item
+        (function
+          name: (identifier)
+          (function_parameters
+            (function_param
+              (self_param)))
+          body: (block_expression))))))
+
+==================
+A public safe static in a block keeps its qualifier for semantic checking
+==================
+fn f() { pub safe static A: () = (); }
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (item
+          (visibility)
+          (static_item
+            name: (identifier)
+            type: (tuple_type)
+            value: (tuple_expression)))))))
+
+==================
+A safe qualifier cannot start a function in a block
+:error
+==================
+fn f() { safe fn g() {} }
+---
+
+==================
 A variadic function definition needs a parameter pattern
 :error
 ==================
 unsafe extern "C" fn defined(...) {}
 ---
+
+==================
+A macro invocation can name a parameter of a function without a body
+==================
+trait T { fn f(m!(): U); }
+extern "C" { fn f(m!(): U, m!(): ...); }
+---
+
+(crate
+  (item
+    (trait_item
+      name: (identifier)
+      (associated_item
+        (function
+          name: (identifier)
+          (function_parameters
+            (function_param
+              pattern: (macro_invocation
+                path: (simple_path
+                  (identifier))
+                tree: (delim_token_tree))
+              type: (type_path
+                (type_path_segment
+                  (identifier)))))))))
+  (item
+    (extern_block
+      (string_literal
+        (string_content))
+      (external_item
+        (function
+          name: (identifier)
+          (function_parameters
+            (function_param
+              pattern: (macro_invocation
+                path: (simple_path
+                  (identifier))
+                tree: (delim_token_tree))
+              type: (type_path
+                (type_path_segment
+                  (identifier))))
+            (function_param
+              pattern: (macro_invocation
+                path: (simple_path
+                  (identifier))
+                tree: (delim_token_tree)))))))))
 
 ==================
 A declaration without a body cannot destructure a trait parameter
@@ -358,3 +565,70 @@ An associated constant definition requires a name
 ==================
 impl S { const _: u8 = 1; }
 ---
+
+==================
+A single-name binder cannot start a where predicate
+:error
+==================
+fn f<T>() where <T>::U: Copy {}
+---
+
+==================
+An underscore cannot name an inherent impl parameter
+:error
+==================
+impl <_>::V {}
+---
+
+==================
+Self cannot name an inherent impl parameter
+:error
+==================
+impl <Self>::V {}
+---
+
+==================
+Dyn before a relaxed bound cannot name an inherent impl parameter
+:error
+==================
+impl <dyn ?Sized>::V {}
+---
+
+==================
+Restricted tuple field visibility requires a following type
+:error
+==================
+struct S(pub (crate));
+---
+
+==================
+A const qualifier cannot precede safe fn
+:error
+==================
+const safe fn f() {}
+---
+
+==================
+A public function cannot place async directly before safe
+:error
+==================
+pub async safe fn f() {}
+---
+
+==================
+Tuple field visibility stops before an ordinary parenthesized type
+==================
+struct S(pub (T));
+---
+
+(crate
+  (item
+    (struct_item
+      name: (identifier)
+      (tuple_fields
+        (tuple_field
+          (visibility)
+          type: (parenthesized_type
+            (type_path
+              (type_path_segment
+                (identifier)))))))))

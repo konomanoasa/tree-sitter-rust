@@ -13,8 +13,13 @@ import { fileURLToPath } from "node:url";
 
 import tokens from "../src/tokens.json" with { type: "json" };
 
-import { identifierContinue, identifierStart } from "../unicode/identifiers.js";
-import { identifierTable } from "../unicode/ranges.js";
+import {
+  identifierContinue,
+  identifierStart,
+  patternWhiteSpace,
+  unicodeVersion,
+} from "../unicode/characters.js";
+import { identifierTable, rangeRows } from "../unicode/ranges.js";
 
 export const root = resolve(import.meta.dirname, "..");
 const cli = fileURLToPath(
@@ -56,7 +61,7 @@ function runTreeSitter(args, options = {}) {
 }
 
 const { ascii, ranges } = identifierTable(identifierStart, identifierContinue);
-const rangeRows = ranges.map(
+const identifierRows = ranges.map(
   ([lo, hi, kind]) =>
     `  {0x${lo.toString(16)}, 0x${hi.toString(16)}, ${kind}},`,
 );
@@ -87,10 +92,14 @@ static const char *const keywords[] = {
 ${tokens.keywords.map((word) => `  "${word}",`).join("\n")}
 };
 
-/* Rust identifier profile, Unicode 17.0. See LICENSE-UNICODE. */
+/* Unicode ${unicodeVersion}. See LICENSE-UNICODE. */
+static const struct { int32_t lo, hi; } whitespace_ranges[] = {
+${rangeRows(patternWhiteSpace).join("\n")}
+};
+
 static const unsigned char ascii_identifier_kind[] = {${ascii.join(", ")}};
 static const struct { uint32_t lo, hi; unsigned char kind; } xid_ranges[] = {
-${rangeRows.join("\n")}
+${identifierRows.join("\n")}
 };
 
 #endif

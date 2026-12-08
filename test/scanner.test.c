@@ -4,6 +4,7 @@
 
 #ifdef TREE_SITTER_REUSE_ALLOCATOR
 #include <stdlib.h>
+void *(*ts_current_malloc)(size_t) = malloc;
 void *(*ts_current_calloc)(size_t, size_t) = calloc;
 void (*ts_current_free)(void *) = free;
 #endif
@@ -18,19 +19,19 @@ typedef struct {
 
 #include "../src/scanner.c"
 
-static void next_char(TSLexer *lexer, bool skip) {
+static void mock_advance(TSLexer *lexer, bool skip) {
   (void)skip;
   Input *input = (Input *)lexer;
   if (input->position < input->length) ++input->position;
   lexer->lookahead = (unsigned char)input->text[input->position];
 }
 
-static void mark(TSLexer *lexer) {
+static void mock_mark_end(TSLexer *lexer) {
   Input *input = (Input *)lexer;
   input->marked = input->position;
 }
 
-static bool at_end(const TSLexer *lexer) {
+static bool mock_eof(const TSLexer *lexer) {
   const Input *input = (const Input *)lexer;
   return input->position == input->length;
 }
@@ -40,9 +41,9 @@ static Input input_for(const char *text) {
     Input
   ){.lexer =
       {.lookahead = (unsigned char)text[0],
-        .advance = next_char,
-        .mark_end = mark,
-        .eof = at_end},
+        .advance = mock_advance,
+        .mark_end = mock_mark_end,
+        .eof = mock_eof},
     .text = text,
     .length = strlen(text)};
 }
@@ -169,7 +170,7 @@ static void raw_string_allows_255_hashes_and_rejects_256(void) {
     bool close[TOKEN_TYPE_COUNT] = {[RAW_CLOSE_HASHES] = true};
     assert(tree_sitter_rust_external_scanner_scan(state, &input.lexer, close));
     assert(
-      input.lexer.result_symbol == RAW_CLOSE_HASHES && at_end(&input.lexer)
+      input.lexer.result_symbol == RAW_CLOSE_HASHES && mock_eof(&input.lexer)
     );
     assert(tree_sitter_rust_external_scanner_serialize(state, buffer) == 0);
     tree_sitter_rust_external_scanner_destroy(state);
@@ -189,7 +190,33 @@ static void source_start_returns_only_an_enabled_marker(void) {
   assert(!tree_sitter_rust_external_scanner_scan(NULL, &input.lexer, valid));
 }
 
+static void repetition_open_keeps_lookahead_within_its_group(void) {
+  static const struct {
+    const char *source;
+    bool accepted;
+  } cases[] = {
+    {"($name: $ty),*", true},
+    {"([x] {y} /* ) */ \"]\")*", true},
+    {"($name: $ty,* } fn after(){}", false},
+    {"($name: $ty", false},
+  };
+  bool valid[TOKEN_TYPE_COUNT] = {[REPETITION_OPEN] = true};
+  for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
+    Input input = input_for(cases[i].source);
+    assert(
+      tree_sitter_rust_external_scanner_scan(NULL, &input.lexer, valid) ==
+      cases[i].accepted
+    );
+    if (cases[i].accepted)
+      assert(input.lexer.result_symbol == REPETITION_OPEN && input.marked == 1);
+  }
+  Input nested = input_for("($ /* gap */ ($x)*)+");
+  assert(tree_sitter_rust_external_scanner_scan(NULL, &nested.lexer, valid));
+  assert(nested.marked == 1 && nested.position == strlen("($ /* gap */ "));
+}
+
 int main(void) {
+  repetition_open_keeps_lookahead_within_its_group();
   source_start_returns_only_an_enabled_marker();
   brace_lookahead_survives_serialization_without_consuming_comments();
   recovery_distinguishes_a_saved_literal_closer_from_a_new_opener();
