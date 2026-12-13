@@ -15,7 +15,7 @@ static PyObject *language(PyObject *self, PyObject *args) {
 }
 
 static PyMethodDef methods[] = {
-  {"language", language, METH_NOARGS, "Return the Rust language capsule."},
+  {"language", language, METH_NOARGS, "Return the rust language capsule."},
   {NULL, NULL, 0, NULL},
 };
 
