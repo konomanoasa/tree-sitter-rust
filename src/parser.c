@@ -700739,7 +700739,7 @@ TS_PUBLIC const TSLanguage *tree_sitter_rust(void) {
     .max_reserved_word_set_size = 53,
     .metadata = {
       .major_version = 0,
-      .minor_version = 5,
+      .minor_version = 6,
       .patch_version = 0,
     },
   };
