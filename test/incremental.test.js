@@ -60,6 +60,20 @@ const cases = [
     ],
   },
   {
+    name: "Renaming and repairing a matcher preserves metavariables in both transcribers",
+    initial: "macro_rules! m { ($x:tt) => { ($x $y) $($x),* }; () => { $x } }",
+    edits: [
+      ["$x:tt", "$y:tt", false],
+      ["$y:tt", "", false],
+      ["()", "($r#x:ident)", false],
+      ["$r#x:ident", "$x:", true],
+      ["$x:", "$x:expr", false],
+      ["$x:expr", "$é:tt", false],
+      ["($x $y)", "($e\u0301 $y)", false],
+      ["$é:tt", "$z:tt", false],
+    ],
+  },
+  {
     name: "A repetition survives edits to surrounding tokens and repairs to its separator",
     initial:
       "macro_rules! m { () => { struct S { $($n:$t),* } } } fn after(){}",
@@ -80,7 +94,7 @@ const cases = [
     ],
   },
   {
-    name: "Adjacent references and nested groups preserve transcriber boundaries across edits",
+    name: "Adjacent metavariables and nested groups preserve transcriber boundaries across edits",
     initial: "macro_rules! m { () => { fn f(x: &$t) { if $c $b } } }",
     edits: [
       ["&$t", "&$l $t", false],

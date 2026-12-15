@@ -103,27 +103,27 @@ function renderedBytes(source) {
 
 const cases = [
   {
-    name: "Names in macro input keep the same capture before parentheses and arrows",
+    name: "A call or arrow in macro input gives no role to its names or operators",
     parts: [
       ["m", "function.macro"],
       ["!", special],
       ["(", bracket],
-      ["compute", "variable"],
+      ["compute"],
       ["(", bracket],
-      ["a", "variable"],
-      ["+", "operator"],
-      ["b", "variable"],
+      ["a"],
+      ["+"],
+      ["b"],
       ["))", bracket],
       [";", delimiter],
       [" "],
       ["m", "function.macro"],
       ["!", special],
       ["(", bracket],
-      ["compute", "variable"],
+      ["compute"],
       [" "],
-      ["=>", "operator"],
+      ["=>"],
       [" "],
-      ["x", "variable"],
+      ["x"],
       [")", bracket],
       [";", delimiter],
     ],
@@ -157,14 +157,14 @@ const cases = [
     ],
   },
   {
-    name: "Numeric parts inherit their literal's color while ranges and unary signs keep their own",
+    name: "Macro numbers retain their lexical colors without assigning nearby operators",
     parts: [
       ["m", "function.macro"],
       ["!", special],
       ["{", bracket],
-      ["-", "operator"],
+      ["-"],
       ["0xff_u8", "number"],
-      ["..", "operator"],
+      [".."],
       ["1.5E-2f64", "number.float"],
       [" "],
       ["1.", "number.float"],
@@ -324,21 +324,21 @@ const cases = [
       ["x", "function.macro"],
       ["!", special],
       ["{", bracket],
-      ["impl", "keyword"],
+      ["impl"],
       [" "],
-      ["S", "variable"],
+      ["S"],
       ["{", bracket],
-      ["fn", "keyword.function"],
+      ["fn"],
       [" "],
-      ["m", "variable"],
+      ["m"],
       ["(", bracket],
-      ["&", "operator"],
-      ["self", "variable.builtin"],
+      ["&"],
+      ["self"],
       ["){}", bracket],
       [" "],
-      ["fn", "keyword.function"],
+      ["fn"],
       [" "],
-      ["f", "variable"],
+      ["f"],
       ["(){}}", bracket],
       ["}", bracket],
     ],
@@ -361,16 +361,16 @@ const cases = [
       ["x", "function.macro"],
       ["!", special],
       ["{", bracket],
-      ["#", special],
+      ["#"],
       ["[", bracket],
-      ["unsafe", "keyword.modifier"],
+      ["unsafe"],
       ["(", bracket],
-      ["no_mangle", "variable"],
+      ["no_mangle"],
       [")]", bracket],
       [" "],
-      ["fn", "keyword.function"],
+      ["fn"],
       [" "],
-      ["f", "variable"],
+      ["f"],
       ["(){}}", bracket],
     ],
   },
@@ -381,7 +381,7 @@ const cases = [
       ["[", bracket],
       ["cfg", "attribute"],
       ["(", bracket],
-      ["test", "variable"],
+      ["test"],
       [")", bracket],
       ["]", bracket],
       [" "],
@@ -403,9 +403,9 @@ const cases = [
     ],
   },
   {
-    name: "Missing name and unfinished expression leave spaces uncolored",
+    name: "An incomplete function keeps lexical colors without inventing missing owners",
     parts: [
-      ["fn", "keyword.function"],
+      ["fn"],
       [" "],
       ["(", bracket],
       [")", bracket],
@@ -414,11 +414,46 @@ const cases = [
       [" "],
       ["1", "number"],
       [" "],
-      ["+", "operator"],
+      ["+"],
     ],
   },
   {
-    name: "Macro rules distinguish bindings from references and doc comments from tokens",
+    name: "A keyword separator and its repetition operator retain only their macro roles",
+    parts: [
+      ["macro_rules", "keyword.directive.define"],
+      ["!", special],
+      [" "],
+      ["m", "function.macro"],
+      ["{(", bracket],
+      ["$", special],
+      ["(", bracket],
+      ["$", special],
+      ["i", "variable.parameter"],
+      [":", delimiter],
+      ["ident", "type"],
+      [")", bracket],
+      ["if", delimiter],
+      ["+", "operator"],
+      [")", bracket],
+      ["=>", "operator"],
+      ["{", bracket],
+      ["$", special],
+      ["/*gap*/", "comment"],
+      ["(", bracket],
+      ["$", special],
+      ["i", "variable"],
+      [" "],
+      ["$", special],
+      ["x", "variable"],
+      [" true self + 'a "],
+      [")", bracket],
+      ["crate", delimiter],
+      ["+", "operator"],
+      ["}}", bracket],
+    ],
+  },
+  {
+    name: "Macro rules distinguish bindings from transcribed names and doc comments from tokens",
     parts: [
       ["/** Doc */", "comment.documentation"],
       [" "],
@@ -437,8 +472,8 @@ const cases = [
       ["=>", "operator"],
       ["{", bracket],
       ["$", special],
-      ["x", "variable.parameter"],
-      [" ", ""],
+      ["x", "variable"],
+      [" "],
       ["$", special],
       ["crate", "module.builtin"],
       ["}", bracket],
@@ -473,34 +508,91 @@ test("Lifetimes and labels need a Rust context outside macro input", () => {
   );
 });
 
-test("Only metavariables receive parameter captures in a transcriber", () => {
+test("Transcribed metavariables have the same capture with or without a matching binding", () => {
   const parser = createParser();
   const tree = parser.parse(
-    "macro_rules! m { () => { impl T { fn f(&$l self) $b fn g($arg) $b } struct S { $(x: $t, $n: T),* } } }",
+    "macro_rules! m { ($l:tt $b:tt $($t:tt)*) => { impl T { fn f(&$l self) $b fn g($arg) $b } struct S { $(x: $t, $n: T),* } } }",
   );
   assert.equal(tree.rootNode.hasError, false);
   const query = new Parser.Query(rust, rust.HIGHLIGHTS_QUERY);
   assert.deepEqual(
     query
-      .captures(tree.rootNode)
+      .captures(tree.rootNode.descendantsOfType("macro_transcriber")[0])
       .filter(({ name }) =>
         [
           "type",
           "function.method",
           "function",
           "variable.member",
+          "variable",
           "variable.parameter",
         ].includes(name),
       )
       .map(({ name, node }) => [node.text, name]),
     [
-      ["l", "variable.parameter"],
-      ["b", "variable.parameter"],
-      ["arg", "variable.parameter"],
-      ["b", "variable.parameter"],
-      ["t", "variable.parameter"],
-      ["n", "variable.parameter"],
+      ["l", "variable"],
+      ["b", "variable"],
+      ["arg", "variable"],
+      ["b", "variable"],
+      ["t", "variable"],
+      ["n", "variable"],
     ],
+  );
+});
+
+test("Ordinary macro tokens cannot acquire Rust roles in a nested group or repetition", () => {
+  const body =
+    "do { if (self) break; } while (false) fn f(x) r#gen union Self crate super + & | ! _";
+  const source = `m!(${body}); #[a(${body})] fn f(){} macro_rules! m { ($(${body})*) => { $(${body})* } }`;
+  const root = createParser().parse(source).rootNode;
+  assert.equal(root.hasError, false);
+  const query = new Parser.Query(rust, rust.HIGHLIGHTS_QUERY);
+  const spans = [...source.matchAll(/do \{/g)].map((m) => m.index);
+  assert.equal(spans.length, 4);
+  for (const { node, name } of query.captures(root)) {
+    if (
+      spans.some(
+        (i) => i <= node.startIndex && node.startIndex < i + body.length,
+      )
+    )
+      assert.ok(
+        ["punctuation.bracket", "punctuation.delimiter"].includes(name),
+        `${node.text} @${name}`,
+      );
+  }
+});
+
+test("Repetition separators color token leaves and preserve each literal component", () => {
+  const query = new Parser.Query(rust, rust.HIGHLIGHTS_QUERY);
+  const parser = createParser();
+  for (const separator of ["r#name", "'a", "=>", "=", "if", "$", "_", "~"]) {
+    const root = parser.parse(
+      `macro_rules! m { ($($x:tt)${separator}*) => { $($x)${separator}* } }`,
+    ).rootNode;
+    assert.equal(root.hasError, false, separator);
+    const nodes = root
+      .descendantsOfType(["matcher_repetition", "transcriber_repetition"])
+      .map((n) => n.childForFieldName("separator")?.startIndex);
+    assert.deepEqual(
+      query
+        .captures(root)
+        .filter((c) => nodes.includes(c.node.startIndex))
+        .map((c) => c.name),
+      [delimiter, delimiter],
+      separator,
+    );
+  }
+  const r = parser.parse(
+    'macro_rules! m { ($($x:tt)0.1*) => { $($x)"sep"* } }',
+  ).rootNode;
+  assert.equal(r.hasError, false);
+  const captures = query.captures(r);
+  assert.ok(captures.every((c) => c.node.childCount === 0));
+  assert.deepEqual(
+    captures
+      .filter((c) => ["number.float", "string"].includes(c.name))
+      .map((c) => c.node.text),
+    ["0", ".", "1", "sep"],
   );
 });
 
@@ -653,7 +745,6 @@ test("Never types, rest patterns and struct updates capture the anonymous punctu
   assert.deepEqual(
     symbols.map(({ name, node }) => [node.type, name, node.childCount]),
     [
-      ["!", "operator", 0],
       ["!", "type.builtin", 0],
       ["..", "operator", 0],
       ["..", "operator", 0],

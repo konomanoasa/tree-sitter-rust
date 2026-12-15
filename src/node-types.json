@@ -2190,6 +2190,10 @@
         {
           "type": "let_statement",
           "named": true
+        },
+        {
+          "type": "macro_invocation_semi",
+          "named": true
         }
       ]
     }
@@ -8064,6 +8068,16 @@
           }
         ]
       }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "outer_attribute",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -8158,7 +8172,7 @@
     }
   },
   {
-    "type": "macro_reference",
+    "type": "macro_metavariable",
     "named": true,
     "fields": {
       "name": {
@@ -8494,7 +8508,7 @@
           "named": true
         },
         {
-          "type": "macro_reference",
+          "type": "macro_metavariable",
           "named": true
         },
         {
@@ -13106,7 +13120,7 @@
           "named": true
         },
         {
-          "type": "macro_reference",
+          "type": "macro_metavariable",
           "named": true
         },
         {

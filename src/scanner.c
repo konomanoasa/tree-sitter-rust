@@ -645,7 +645,7 @@ static bool else_word(TSLexer *lexer) {
 static uint8_t after_brace(TSLexer *lexer) {
   if (!skip_trivia(lexer)) return BRACE_ENDS;
   int32_t c = lexer->lookahead;
-  if (is_closer(c) || c == '?' || (take(lexer, '.') && lexer->lookahead != '.'))
+  if (c == '?' || (take(lexer, '.') && lexer->lookahead != '.'))
     return BRACE_IN_VALUE;
   return c == 'e' && else_word(lexer) ? BRACE_BEFORE_ELSE : BRACE_ENDS;
 }

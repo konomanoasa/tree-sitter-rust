@@ -17,7 +17,7 @@ macro_rules! list { ($($x:expr),*) => { [$($x),*] }; }
         transcriber: (macro_transcriber
           (macro_transcriber
             (transcriber_repetition
-              (macro_reference
+              (macro_metavariable
                 name: (identifier)))))))))
 
 ==================
@@ -72,7 +72,7 @@ macro_rules! m { () => {$()* $( $ ),+} }
           (transcriber_repetition))))))
 
 ==================
-A fragment specifier leaves a reference and a number separate in the transcriber
+A fragment specifier leaves a metavariable and a number separate in the transcriber
 ==================
 macro_rules! inc { ($x:expr) => { $x + 1 } }
 ---
@@ -87,13 +87,13 @@ macro_rules! inc { ($x:expr) => { $x + 1 } }
             name: (identifier)
             fragment: (macro_frag_spec)))
         transcriber: (macro_transcriber
-          (macro_reference
+          (macro_metavariable
             name: (identifier))
           (integer_literal
             integer: (number_digits)))))))
 
 ==================
-A repetition owns its separator and a nested transcriber owns its reference
+A repetition owns its separator and a nested transcriber owns its metavariable
 :cst
 ==================
 macro_rules! list { ($($x:expr),*) => { $(f($x)),* } }
@@ -131,7 +131,7 @@ macro_rules! list { ($($x:expr),*) => { $(f($x)),* } }
 0:42 - 0:43               identifier `f`
 0:43 - 0:47               macro_transcriber
 0:43 - 0:44                 "("
-0:44 - 0:46                 macro_reference
+0:44 - 0:46                 macro_metavariable
 0:44 - 0:45                   "$"
 0:45 - 0:46                   name: identifier `x`
 0:46 - 0:47                 ")"
@@ -142,7 +142,7 @@ macro_rules! list { ($($x:expr),*) => { $(f($x)),* } }
 0:53 - 0:54         "}"
 
 ==================
-A dollar introduces a reference only in the transcribed group
+A dollar introduces a metavariable only in the transcribed group
 ==================
 macro_rules! m { ($x:tt) => { inner!(@ $x => q) } }
 inner!(@ $x => q);
@@ -160,7 +160,7 @@ inner!(@ $x => q);
         transcriber: (macro_transcriber
           (identifier)
           (macro_transcriber
-            (macro_reference
+            (macro_metavariable
               name: (identifier))
             (identifier))))))
   (item
@@ -179,7 +179,7 @@ macro_rules! m { () => { inner!($+) } }
 ---
 
 ==================
-Transcribed names and references belong to their nearest delimiter group
+Transcribed names and metavariables belong to their nearest delimiter group
 ==================
 macro_rules! make { ($n:ident, $p:pat, $t:ty) => { fn $n($p: $t) { $p } } }
 ---
@@ -200,19 +200,19 @@ macro_rules! make { ($n:ident, $p:pat, $t:ty) => { fn $n($p: $t) { $p } } }
             name: (identifier)
             fragment: (macro_frag_spec)))
         transcriber: (macro_transcriber
-          (macro_reference
+          (macro_metavariable
             name: (identifier))
           (macro_transcriber
-            (macro_reference
+            (macro_metavariable
               name: (identifier))
-            (macro_reference
+            (macro_metavariable
               name: (identifier)))
           (macro_transcriber
-            (macro_reference
+            (macro_metavariable
               name: (identifier))))))))
 
 ==================
-A nested macro definition spelling keeps the outer transcriber context
+Both metavariables in a nested definition belong to the outer transcriber
 ==================
 macro_rules! m { () => { macro_rules! n { ($a:tt) => { $a + 1 } } } }
 ---
@@ -228,17 +228,17 @@ macro_rules! m { () => { macro_rules! n { ($a:tt) => { $a + 1 } } } }
           (identifier)
           (macro_transcriber
             (macro_transcriber
-              (macro_reference
+              (macro_metavariable
                 name: (identifier))
               (identifier))
             (macro_transcriber
-              (macro_reference
+              (macro_metavariable
                 name: (identifier))
               (integer_literal
                 integer: (number_digits)))))))))
 
 ==================
-The crate reference and the following reference stay separate before a group
+The crate metavariable and the following metavariable stay separate before a group
 ==================
 macro_rules! apply { ($f:ident, $x:expr) => { $crate::$f($x) } }
 ---
@@ -256,11 +256,11 @@ macro_rules! apply { ($f:ident, $x:expr) => { $crate::$f($x) } }
             name: (identifier)
             fragment: (macro_frag_spec)))
         transcriber: (macro_transcriber
-          (macro_reference)
-          (macro_reference
+          (macro_metavariable)
+          (macro_metavariable
             name: (identifier))
           (macro_transcriber
-            (macro_reference
+            (macro_metavariable
               name: (identifier))))))))
 
 ==================

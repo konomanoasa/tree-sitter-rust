@@ -321,11 +321,10 @@ fn f(){m!{} /* gap */ -1}
       name: (identifier)
       (function_parameters)
       body: (block_expression
-        (item
-          (macro_invocation_semi
-            path: (simple_path
-              (identifier))
-            tree: (delim_token_tree)))
+        (macro_invocation_semi
+          path: (simple_path
+            (identifier))
+          tree: (delim_token_tree))
         (block_comment)
         value: (negation_expression
           value: (literal_expression

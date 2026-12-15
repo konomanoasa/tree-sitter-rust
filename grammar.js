@@ -156,16 +156,21 @@ const invocationPath = ($) =>
     alias($._simple_path_segment, $.simple_path),
     alias($.macro_path, $.simple_path),
   );
-function invocation($, path, item) {
+function invocation($, path, form) {
   const tree = (body) => field("tree", alias(body, $.delim_token_tree));
   const parens = tree($._paren_or_bracket_tree);
-  const end = item ? $._macro_item_end : $._macro_value_end;
+  const brace = tree($._brace_tree);
+  const statement = form === "statement";
   return seq(
     field("path", path),
     "!",
     choice(
-      item ? seq(parens, ";") : parens,
-      prec(item ? 1 : 0, seq(tree($._brace_tree), optional(end))),
+      form === "expression" ? parens : seq(parens, ";"),
+      statement
+        ? prec.right(1, seq(brace, optional($._macro_item_end), optional(";")))
+        : form === "item"
+          ? brace
+          : seq(brace, optional($._macro_value_end)),
     ),
   );
 }
@@ -273,11 +278,11 @@ const implHead = ($) =>
 const implBody = ($, body) => seq(optional($.where_clause), body);
 
 const itemInvocation = ($) => alias($.item_invocation, $.macro_invocation_semi);
-const rustItem = ($, invocation, declaration) =>
+const rustItem = ($, declaration, ...invocations) =>
   seq(
     repeat($.outer_attribute),
     choice(
-      invocation,
+      ...invocations,
       $.macro_rules_definition,
       declaration,
       alias($.async_safe_function, $.function),
@@ -1063,8 +1068,8 @@ export default grammar({
         repeat($.item),
       ),
     shebang: ($) => seq($._shebang_start, $._shebang_line),
-    item: ($) => rustItem($, itemInvocation($), $._item_declaration),
-    block_item: ($) => rustItem($, $.macro_invocation_semi, $._declaration),
+    item: ($) => rustItem($, $._item_declaration, itemInvocation($)),
+    block_item: ($) => rustItem($, $._declaration),
     _item_declaration: ($) =>
       choice(
         $._declaration,
@@ -1099,8 +1104,14 @@ export default grammar({
       ),
 
     macro_invocation_semi: ($) =>
-      prec(1, invocation($, invocationPath($), true)),
-    item_invocation: ($) => invocation($, $.simple_path, true),
+      prec(
+        1,
+        seq(
+          repeat($.outer_attribute),
+          invocation($, invocationPath($), "statement"),
+        ),
+      ),
+    item_invocation: ($) => invocation($, $.simple_path, "item"),
     macro_path: ($) => {
       const segment = $._simple_path_segment;
       const later = seq(
@@ -1615,7 +1626,7 @@ export default grammar({
         keyword($, "extern"),
         optional(choice($.string_literal, $.raw_string_literal)),
       ),
-    macro_invocation: ($) => invocation($, invocationPath($), false),
+    macro_invocation: ($) => invocation($, invocationPath($), "expression"),
     function: ($) => seq($._qualified_fn, $._function_definition),
     safe_function: ($) => seq($._safe_fn, $._function_definition),
     async_safe_function: ($) => seq($._async_safe_fn, $._function_definition),
@@ -1877,10 +1888,10 @@ export default grammar({
       choice(
         $._macro_token,
         $.macro_transcriber,
-        $.macro_reference,
+        $.macro_metavariable,
         $.transcriber_repetition,
       ),
-    macro_reference: ($) => seq("$", field("name", $._macro_name)),
+    macro_metavariable: ($) => seq("$", field("name", $._macro_name)),
     transcriber_repetition: ($) => repetition($, transcriberContents($)),
     ...rangeRules("value"),
     ...rangeRules("condition"),
@@ -2164,6 +2175,7 @@ export default grammar({
       choice(
         $.empty_statement,
         alias($.block_item, $.item),
+        $.macro_invocation_semi,
         $.let_statement,
         $.expression_statement,
       ),

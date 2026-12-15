@@ -62,7 +62,7 @@ m!(a => [b]);
 0:12 - 0:13         ";"
 
 ==================
-Only the final brace macro in a statement block supplies its value
+Brace macros in a block remain statements even at its end
 ==================
 mod m { fn f() { first!{$+}; second!{} last!{} /* tail */ } item!{} }
 ---
@@ -76,18 +76,15 @@ mod m { fn f() { first!{$+}; second!{} last!{} /* tail */ } item!{} }
           name: (identifier)
           (function_parameters)
           body: (block_expression
-            (item
-              (macro_invocation_semi
-                path: (simple_path
-                  (identifier))
-                tree: (delim_token_tree)))
-            (empty_statement)
-            (item
-              (macro_invocation_semi
-                path: (simple_path
-                  (identifier))
-                tree: (delim_token_tree)))
-            value: (macro_invocation
+            (macro_invocation_semi
+              path: (simple_path
+                (identifier))
+              tree: (delim_token_tree))
+            (macro_invocation_semi
+              path: (simple_path
+                (identifier))
+              tree: (delim_token_tree))
+            (macro_invocation_semi
               path: (simple_path
                 (identifier))
               tree: (delim_token_tree))

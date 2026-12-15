@@ -28,7 +28,7 @@ test("Balanced macro inputs remain token trees when an apparent Rust pattern or 
   }
 });
 
-test("Only the transcriber recognizes references and repetitions in Rust-like input", () => {
+test("Only the transcriber recognizes metavariables and repetitions in Rust-like input", () => {
   const parser = createParser();
   for (const [source, ...expected] of [
     ["$v fn f($arg) $b", "$v", "$arg", "$b"],
@@ -42,7 +42,7 @@ test("Only the transcriber recognizes references and repetitions in Rust-like in
     const definition = parser.parse(
       `macro_rules! m { () => { ${source} } }`,
     ).rootNode;
-    const types = ["transcriber_repetition", "macro_reference"];
+    const types = ["transcriber_repetition", "macro_metavariable"];
     assert.equal(invocation.hasError, false, source);
     assert.deepEqual(invocation.descendantsOfType(types), [], source);
     assert.equal(definition.hasError, false, source);
@@ -68,6 +68,44 @@ test("Only the transcriber recognizes references and repetitions in Rust-like in
   }
 });
 
+test("Transcribed metavariables preserve their spelling independently of the matcher", () => {
+  const parser = createParser();
+  for (const matcher of ["", "$x:tt", "$y:ident $é:tt"]) {
+    const source = `macro_rules! m { (${matcher}) => { $x $y ($ /*gap*/ r#fn $e\u0301 $if $_ $crate) } }`;
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    assert.deepEqual(
+      root
+        .descendantsOfType("macro_metavariable")
+        .map((node) => [node.text, node.childForFieldName("name")?.text]),
+      [
+        ["$x", "x"],
+        ["$y", "y"],
+        ["$ /*gap*/ r#fn", "r#fn"],
+        ["$e\u0301", "e\u0301"],
+        ["$if", "if"],
+        ["$_", "_"],
+        ["$crate", "crate"],
+      ],
+      source,
+    );
+  }
+});
+
+test("Long names and large matchers leave every transcribed metavariable intact", () => {
+  const long = "x".repeat(8192);
+  const bindings = Array.from({ length: 300 }, (_, i) => `$n${i}:tt`).join(" ");
+  const source = `macro_rules! m { (${bindings} $${long}:tt) => { $n0 $n299 $${long} $other } }`;
+  const root = createParser().parse(source).rootNode;
+  assert.equal(root.hasError, false);
+  assert.deepEqual(
+    root
+      .descendantsOfType("macro_metavariable")
+      .map((node) => node.childForFieldName("name")?.text),
+    ["n0", "n299", long, "other"],
+  );
+});
+
 test("A repetition keeps the same tokens across surrounding syntax and matcher fragments", () => {
   const parser = createParser();
   for (const fragment of ["ident", "tt"]) {
@@ -88,13 +126,22 @@ test("A repetition keeps the same tokens across surrounding syntax and matcher f
       assert.equal(run.parent?.type, "macro_transcriber", source);
       assert.deepEqual(
         run.children.map((node) => node.type),
-        ["$", "(", "macro_reference", ":", "macro_reference", ")", ",", "*"],
+        [
+          "$",
+          "(",
+          "macro_metavariable",
+          ":",
+          "macro_metavariable",
+          ")",
+          ",",
+          "*",
+        ],
         source,
       );
       assert.equal(run.childForFieldName("separator")?.text, ",", source);
       assert.equal(run.childForFieldName("operator")?.text, "*", source);
       assert.deepEqual(
-        run.descendantsOfType("macro_reference").map((node) => node.text),
+        run.descendantsOfType("macro_metavariable").map((node) => node.text),
         ["$n", "$t"],
         source,
       );
@@ -114,7 +161,7 @@ test("Commas inside a repetition stay in its body and each outside separator has
       "$($n: T /* gap */),*",
     ],
   ]) {
-    const source = `macro_rules! m { () => { struct S { ${fields} } } }`;
+    const source = `macro_rules! m { ($($n:ident),*) => { struct S { ${fields} } } }`;
     const root = parser.parse(source).rootNode;
     assert.equal(root.hasError, false, source);
     const runs = root.descendantsOfType("transcriber_repetition");
@@ -123,9 +170,9 @@ test("Commas inside a repetition stay in its body and each outside separator has
       repeated,
       fields,
     );
-    const [reference] = root.descendantsOfType("macro_reference");
-    assert.equal(reference.text, "$n", fields);
-    assert.equal(reference.parent?.type, "transcriber_repetition", fields);
+    const [metavariable] = root.descendantsOfType("macro_metavariable");
+    assert.equal(metavariable.text, "$n", fields);
+    assert.equal(metavariable.parent?.type, "transcriber_repetition", fields);
     for (const run of runs) {
       const separator = run.childForFieldName("separator");
       const operator = run.childForFieldName("operator");
@@ -174,6 +221,39 @@ test("Rust syntax and inner macro names do not change the kind of nested groups"
         }
       }
     }
+  }
+});
+
+test("Only block macro statements own their attributes and optional brace semicolon", () => {
+  const parser = createParser();
+  for (const call of ["m!();", "m![];", "m!{}", "m!{} /*gap*/ ;"]) {
+    const root = parser.parse(
+      `fn f(){ #[cfg(a)] ${call} } mod g { m!{} }`,
+    ).rootNode;
+    assert.equal(root.hasError, false, call);
+    const [statement, item] = root.descendantsOfType("macro_invocation_semi");
+    assert.equal(statement.parent?.type, "block_expression");
+    assert.equal(statement.parent?.childForFieldName("value"), null);
+    assert.equal(statement.firstNamedChild?.type, "outer_attribute");
+    assert.equal(statement.text, `#[cfg(a)] ${call}`);
+    assert.equal(item.parent?.type, "item");
+    assert.equal(item.text, "m!{}");
+  }
+  for (const [expression, type] of [
+    ["m!()", "macro_invocation"],
+    ["m![]", "macro_invocation"],
+    ["m!{} /*gap*/ .f()", "method_call_expression"],
+    ["m!{}?", "try_propagation_expression"],
+    ["m!{} ..2", "range_expression"],
+  ]) {
+    const root = parser.parse(`fn f(){${expression}}`).rootNode;
+    assert.equal(root.hasError, false, expression);
+    assert.equal(
+      root.descendantsOfType("block_expression")[0].childForFieldName("value")
+        ?.type,
+      type,
+      expression,
+    );
   }
 });
 
