@@ -5,6 +5,17 @@ import { createParser, replace } from "./support/parser.js";
 
 const cases = [
   {
+    name: "Separators and nested block delimiters change only the affected literal or comment",
+    initial: "m!{0x1234u32 /* a b */}",
+    edits: [
+      ["1234", "12__34", false],
+      ["a b", "a /*b*/", false],
+      ["b*/", "b", true],
+      ["a /*b", "a b", false],
+      ["12__34", "1234", false],
+    ],
+  },
+  {
     name: "Editing nested macro input preserves operators and delimiter groups",
     initial: "m!{inner!(let ([x::(0)] >>))} fn after(){}",
     edits: [
@@ -107,7 +118,7 @@ const cases = [
     ],
   },
   {
-    name: "Editing numeric parts revalidates the radix, exponent and type suffix",
+    name: "Editing numeric parts checks the radix and exponent while retaining the suffix",
     initial: "fn f(){0xff_u8}",
     edits: [
       ["0xff_u8", "0b_11_u8", false],
@@ -116,7 +127,7 @@ const cases = [
       ["0b_10_u8", "1.5E-2f64", false],
       ["-2", "-", true],
       ["E-", "E+_2", false],
-      ["f64", "i64", true],
+      ["f64", "i64", false],
       ["i64", "f32", false],
       ["1.5E+_2f32", "1..2", false],
       ["..2", ".field", false],
@@ -124,15 +135,28 @@ const cases = [
     ],
   },
   {
-    name: "Removing a macro invocation rechecks the suffix of its numeric token",
+    name: "A suffix stays with its number across macro and expression edits",
     initial: "fn f(){m!{0b1f32}}",
     edits: [
-      ["m!{", "{", true],
+      ["m!{", "{", false],
       ["f32", "u32", false],
       ["{{", "{m!{", false],
       ["u32", "名前", false],
-      ["m!{", "{", true],
+      ["m!{", "{", false],
       ["0b1名前", "1f32", false],
+    ],
+  },
+  {
+    name: "Moving a suffixed float between an expression and a pattern rechecks the pattern start",
+    initial: "#[cfg(false)] fn f(){let _ = 2.0f80;}",
+    edits: [
+      ["_ = 2.0f80", "2.0f80 = x", true],
+      ["f80", "f64", false],
+      ["2.0f64", "-2.0f80", false],
+      ["-2.0", "..=2.0", false],
+      ["false", "true", false],
+      ["..=", "", true],
+      ["2.0f80 = x", "_ = 2.0f80", false],
     ],
   },
   {
@@ -177,6 +201,42 @@ const cases = [
       ["='", "=b'", false],
       ["x80", "u{41}", true],
       ["=b'", "='", false],
+    ],
+  },
+  {
+    name: "Restoring the closing brace of a Unicode escape repairs the string before the next function",
+    initial: 'const X:T="\\u{41}";\nfn after(){}',
+    edits: [
+      ["41}", "41", true],
+      ["41", "41}", false],
+    ],
+  },
+  {
+    name: "Moving a macro range into and out of statement position revalidates its continuation",
+    initial: "fn f(){m!().. + b;}",
+    edits: [
+      ["m!()", "a", true],
+      ["a..", "m![]..", false],
+      ["m![]", "m!{}", true],
+      ["m!{}", "m!{}?", false],
+      [".. + b", "..b = c", false],
+      ["m!{}?", "let _ = m!()", true],
+      ["let _ = ", "", false],
+      ["..b = c", "..b + c", false],
+    ],
+  },
+  {
+    name: "Adding a range endpoint moves a postfix operator inside the closure or jump",
+    initial: "fn f(){|| x == .. .m();}",
+    edits: [
+      [".. .m()", "..y.m()", false],
+      ["..y.m()", ".. /*gap*/ .m()", false],
+      ["|| x == ", "", true],
+      [".. /*gap*/ .m()", "break * ..?", false],
+      ["..?", "..y?", false],
+      ["..y?", "..?", false],
+      ["break ", "", true],
+      ["* ..?", "return * ..?", false],
     ],
   },
   {
@@ -331,14 +391,100 @@ const cases = [
     ],
   },
   {
+    name: "Editing a path separator distinguishes a receiver from a type after an ellipsis",
+    initial: "type F = fn(&self /*gap*/ ::Item, ap: ..., &self::Item);",
+    edits: [
+      [" /*gap*/ ::Item", "", false],
+      ["&self::Item", "&self", true],
+      ["..., &self", "..., &self /*gap*/ ::Item", false],
+      ["&self,", "self: Box<Self>,", false],
+      ["self: Box<Self>", "self::Item", false],
+    ],
+  },
+  {
+    name: "A colon moves a label between the break target and its loop value",
+    initial: "fn f(){loop {break 'a loop {};}}",
+    edits: [
+      ["'a", "'a /* gap */ :", false],
+      [": loop {}", "::v", false],
+      ["::v", "<T>::v", false],
+      ["<T>::v", "<", true],
+      ["<", ": loop {}", false],
+    ],
+  },
+  {
+    name: "Continue can lose its label before a cast or a let alternative",
+    initial: "fn f(){loop {let x = continue 'a as T;}}",
+    edits: [
+      ["'a ", "", false],
+      ["as T", "else {break}", false],
+      ["continue", "continue 'a", false],
+      ["'a ", "/* gap */ ", false],
+    ],
+  },
+  {
+    name: "Editing an await call preserves empty arguments across a missing delimiter",
+    initial: "fn f(){a.await(1);}",
+    edits: [
+      ["1", "", false],
+      ["();", "(;", true],
+      ["(;", "(x);", false],
+      ["(x)", " /* gap */ ()", false],
+    ],
+  },
+  {
+    name: "A qualified path keeps a trailing plus when its trait is inserted or removed",
+    initial: "type A = <X +>::A;",
+    edits: [
+      ["+>", "+ as T>", false],
+      ["+ as", "+ Y as", false],
+      ["Y as", "/* gap */ as", false],
+      ["as T", "as", true],
+      ["as", "", false],
+    ],
+  },
+  {
+    name: "A where predicate keeps its colon as a nested function result is edited",
+    initial: "fn f() where &fn(): X {}",
+    edits: [
+      ["fn()", "fn() -> fn()", false],
+      ["&", "*const ", false],
+      ["-> fn()", "->", true],
+      ["->", "-> T", false],
+      ["*const fn() -> T", "<T>::U", false],
+    ],
+  },
+  {
+    name: "Editing foreign function qualifiers preserves the independent external parameter list",
+    initial: 'unsafe extern "C" { fn f(...); }',
+    edits: [
+      ["fn f", "async fn f", false],
+      ["async", "async const", true],
+      ["async const", "const async safe", false],
+      ["async safe", 'safe extern "Rust"', false],
+      ["const safe", "unsafe", false],
+    ],
+  },
+  {
     name: "Editing an extern function into a block preserves valid declarations after repair",
     initial: 'extern "C" fn f(){}\nfn after(){}',
     edits: [
+      ["fn f(){}", '{fn f /*gap*/ ""(); }', true],
+      ['{fn f /*gap*/ ""(); }', "fn f(){}", false],
       ["fn f(){}", '{fn f /*gap*/ ""() {} }', true],
       ['{fn f /*gap*/ ""() {} }', "{ fn f(); }", false],
       ['extern "C" {', 'unsafe extern "C" {', false],
       ["unsafe extern", "extern", false],
-      ["{ fn f(); }", "fn f(){}", false],
+      ["{ fn f(); }", "fn f();", false],
+      ["fn f();", "fn f(){}", false],
+    ],
+  },
+  {
+    name: "Removing a stray string after an extern function name repairs the block",
+    initial: 'extern "C" { fn f() {} }\nfn after(){}',
+    edits: [
+      ["f()", 'f ""()', true],
+      ['f ""()', "f()", false],
     ],
   },
   {
@@ -435,13 +581,11 @@ test("A local type, delimiter or literal error leaves the next function outside 
     ['m!([br##")"#]"## \']\' /* ] */ x]);\nfn after(){}', "x])", "x)]"],
     ['const X:&str="a\\n";\nfn after(){}', '\\n";', "\\n;"],
     ['const X:T="\\u{41}";\nfn after(){}', "\\u{41}", "\\x{41}"],
-    ['const X:T="\\u{41}";\nfn after(){}', "41}", "41"],
     ['const X:T=r##"a"##;\nfn after(){}', 'a"##', 'a"#'],
     ['const X:T=b"a";\nfn after(){}', 'b"a"', 'b"字"'],
     ["const X:T='A';\nfn after(){}", "'A'", "'A'r#x"],
     ["const X:T='a';\nfn after(){}", "'a';", "'a'r#x;;"],
     ["const X:T=b'A';\nfn after(){}", "b'A'", "b'é'"],
-    ['extern "C" fn f(){}\nfn after(){}', "fn f(){}", '{fn f /*gap*/ ""(); }'],
   ]) {
     const parser = createParser();
     let tree = parser.parse(start);

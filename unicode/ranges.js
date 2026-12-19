@@ -35,7 +35,8 @@ export function identifierTable(start, continuation) {
 }
 
 export function rangeRows(ranges) {
-  return ranges.map(
-    ([lo, hi]) => `  {0x${lo.toString(16)}, 0x${hi.toString(16)}},`,
-  );
+  return ranges.map(([lo, hi, kind]) => {
+    const suffix = kind === undefined ? "" : `, ${kind}`;
+    return `  {0x${lo.toString(16)}, 0x${hi.toString(16)}${suffix}},`;
+  });
 }

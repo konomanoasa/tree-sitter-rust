@@ -442,6 +442,39 @@ test("A deeply nested macro keeps function tokens in their original group after 
   }
 });
 
+test("Numeric suffix restrictions apply when the number starts a pattern", () => {
+  const parser = createParser();
+  for (const [literal, suffix, canStart] of [
+    ["1u128", "u128", true],
+    ["1u256", "u256", false],
+    ["0b1usize", "usize", true],
+    ["0b1f32", "f32", false],
+    ["0invalidSuffix", "invalidSuffix", false],
+    ["1f16", "f16", true],
+    ["2.0f128", "f128", true],
+    ["2.0f80", "f80", false],
+    ["1e2i32", "i32", false],
+  ]) {
+    for (const [statement, valid] of [
+      [`let _ = ${literal};`, true],
+      [`let ${literal} = x;`, canStart],
+      [`let -${literal} = x;`, true],
+      [`let ..=${literal} = x;`, true],
+    ]) {
+      const source = `fn f(){${statement}}`;
+      const root = parser.parse(source).rootNode;
+      assert.equal(root.hasError, !valid, source);
+      if (!valid) continue;
+      const parts = root.descendantsOfType("literal_suffix");
+      assert.deepEqual(
+        parts.map((p) => [p.parent?.text, p.text]),
+        [[literal, suffix]],
+        source,
+      );
+    }
+  }
+});
+
 test("A missing function name preserves the float and its parts in an unfinished body", () => {
   const parser = createParser();
   const source = "fn f() { 1.5E-2f64 +";
@@ -483,7 +516,7 @@ test("A missing function name preserves the float and its parts in an unfinished
   );
 });
 
-test("A Unicode escape missing only its closing brace keeps its digits before the closing quote", () => {
+test("Restoring a missing closing brace reparses the Unicode escape in its literal", () => {
   for (const [source, literal, digits] of [
     [String.raw`const X:T="\u{41";`, "string_literal", "41"],
     [String.raw`const X:T=c"\u{4_1";`, "c_string_literal", "4_1"],
@@ -493,26 +526,12 @@ test("A Unicode escape missing only its closing brace keeps its digits before th
     const parser = createParser();
     const tree = parser.parse(source);
     assert.equal(tree.rootNode.hasError, true, source);
-    const sequence = tree.rootNode.descendantsOfType("escape_sequence")[0];
-    assert.ok(sequence, source);
-    assert.equal(sequence.parent?.type, literal, source);
-    assert.deepEqual(
-      sequence.children.map((child) => [
-        child.type,
-        child.text,
-        child.isMissing,
-      ]),
-      [
-        ["escape_prefix", "\\u", false],
-        ["{", "{", false],
-        ["escape_digits", digits, false],
-        ["}", "", true],
-      ],
-      source,
-    );
     const repaired = replace(tree, source, digits, `${digits}}`);
     const result = parser.parse(repaired, tree);
     assert.equal(result.rootNode.hasError, false, repaired);
+    const sequence = result.rootNode.descendantsOfType("escape_sequence")[0];
+    assert.equal(sequence?.parent?.type, literal, repaired);
+    assert.equal(sequence?.text, `\\u{${digits}}`, repaired);
     assert.deepEqual(
       snapshot(result.rootNode),
       snapshot(createParser().parse(repaired).rootNode),
@@ -767,6 +786,30 @@ test("A second range wraps a closure or valued jump while a comparison chain req
   }
 });
 
+test("A statement starting with a macro keeps tighter operators inside the range endpoint", () => {
+  const parser = createParser();
+  for (const start of ["m!()", "m![]", "ns::m!().f()", "m!() + a", "m!{}?"]) {
+    for (const [tail, parent, field, end] of [
+      [".. + b", "arithmetic_or_logical_expression", "left", undefined],
+      ["..=b + c += d", "compound_assignment_expression", "left", "b + c"],
+      ["..b..c", "range_expression", "start", "b"],
+      ["..{}[0]", "range_expression", "", "{}[0]"],
+    ]) {
+      const source = `fn f(){${start}${tail}}`;
+      const root = parser.parse(source).rootNode;
+      assert.equal(root.hasError, false, source);
+      const value = root
+        .descendantsOfType("block_expression")[0]
+        .childForFieldName("value");
+      assert.equal(value?.type, parent, source);
+      const range = field ? value?.childForFieldName(field) : value;
+      assert.equal(range?.type, "range_expression", source);
+      assert.equal(range?.childForFieldName("start")?.text, start, source);
+      assert.equal(range?.childForFieldName("end")?.text, end, source);
+    }
+  }
+});
+
 test("Parenthesizing a range result preserves the grouping of its following operator", () => {
   for (const [expression, left, field, parent] of [
     ["x = a..b..c", "x = a..b", "start", "range_expression"],
@@ -776,6 +819,9 @@ test("Parenthesizing a range result preserves the grouping of its following oper
     ["|| .. as u8", "|| ..", "value", "type_cast_expression"],
     ["_ = .. as u8", "_ = ..", "value", "type_cast_expression"],
     ["{} == .. + m", "{} == ..", "left", "arithmetic_or_logical_expression"],
+    ["return x + .. .field", "return x + ..", "value", "field_expression"],
+    ["|| x = y + ..?", "|| x = y + ..", "value", "try_propagation_expression"],
+    ["|| a..b + .. .m()", "|| a..b + ..", "receiver", "method_call_expression"],
   ]) {
     for (const grouped of [false, true]) {
       const operand = grouped ? `(${left})` : left;

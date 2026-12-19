@@ -88,7 +88,8 @@ mod m { fn f() { first!{$+}; second!{} last!{} /* tail */ } item!{} }
               path: (simple_path
                 (identifier))
               tree: (delim_token_tree))
-            (block_comment))))
+            (block_comment
+              (comment_text)))))
       (item
         (macro_invocation_semi
           path: (simple_path
@@ -159,6 +160,8 @@ A parenthesized macro item missing its semicolon needs recovery
 m!(a => [b])
 ---
 
+
+
 ==================
 An unexpanded item path cannot start with the crate metavariable
 :error
@@ -166,12 +169,16 @@ An unexpanded item path cannot start with the crate metavariable
 use $crate::Item;
 ---
 
+
+
 ==================
 A name starting with crate after a dollar cannot split off a keyword
 :error
 ==================
 use $crateas Name;
 ---
+
+
 
 ==================
 An identifier and a parenthesized token tree preserve every operator
@@ -343,7 +350,6 @@ m! { a::b!{} #[c] d!{ f(a) @ (b,) (c,) (d + 1) } }
             (identifier)
             (integer_literal
               integer: (number_digits))))))))
-
 
 ==================
 A dot following nested braces stays in the enclosing token tree

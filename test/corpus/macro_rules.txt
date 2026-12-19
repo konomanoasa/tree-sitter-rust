@@ -27,6 +27,8 @@ A matcher repetition requires a nonempty body
 macro_rules! m { ($()*) => {} }
 ---
 
+
+
 ==================
 A question-mark repetition cannot have a separator
 :error
@@ -34,12 +36,16 @@ A question-mark repetition cannot have a separator
 macro_rules! bad { ($($x:tt),?) => {} }
 ---
 
+
+
 ==================
 A plus without a repetition body cannot follow a dollar in a transcriber
 :error
 ==================
 macro_rules! m { () => { $+ } }
 ---
+
+
 
 ==================
 A trailing dollar in an unexpanded transcriber belongs to its token tree
@@ -177,6 +183,8 @@ An invalid dollar inside a nested transcriber requires recovery
 ==================
 macro_rules! m { () => { inner!($+) } }
 ---
+
+
 
 ==================
 Transcribed names and metavariables belong to their nearest delimiter group

@@ -8,7 +8,8 @@ m!{}
 
 (crate
   (inner_attribute
-    (block_comment)
+    (block_comment
+      (comment_text))
     (attr
       path: (simple_path
         (identifier))
@@ -16,7 +17,9 @@ m!{}
         (identifier))))
   (item
     (outer_attribute
-      (outer_line_doc))
+      (outer_line_doc
+        (doc_text)
+        (doc_newline)))
     (macro_invocation_semi
       path: (simple_path
         (identifier))
@@ -30,8 +33,14 @@ Shebang and nested comments retain the following item
 ---
 
 (crate
-  (shebang)
-  (block_comment)
+  (shebang
+    (comment_text)
+    (comment_newline))
+  (block_comment
+    (comment_text)
+    (nested_block_comment
+      (comment_text))
+    (comment_text))
   (item
     (macro_invocation_semi
       path: (simple_path
@@ -46,7 +55,9 @@ m!{}
 ---
 
 (crate
-  (shebang)
+  (shebang
+    (comment_text)
+    (comment_newline))
   (item
     (macro_invocation_semi
       path: (simple_path

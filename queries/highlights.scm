@@ -1,57 +1,91 @@
 (as_clause
   [
-    (identifier)
-    (raw_identifier)
-  ] @variable)
+    (identifier) @variable
+    (raw_identifier
+      _ @variable)
+  ])
 
 (extern_crate
   [
-    (identifier)
-    (raw_identifier)
-  ] @variable)
+    (identifier) @variable
+    (raw_identifier
+      _ @variable)
+  ])
 
 (identifier_pattern
   [
-    (identifier)
-    (raw_identifier)
-  ] @variable)
+    (identifier) @variable
+    (raw_identifier
+      _ @variable)
+  ])
 
 (path_expr_segment
   [
-    (identifier)
-    (raw_identifier)
-  ] @variable)
+    (identifier) @variable
+    (raw_identifier
+      _ @variable)
+  ])
 
 (simple_path
   [
-    (identifier)
-    (raw_identifier)
-  ] @variable)
+    (identifier) @variable
+    (raw_identifier
+      _ @variable)
+  ])
 
 (type_path_segment
   [
-    (identifier)
-    (raw_identifier)
-  ] @variable)
+    (identifier) @variable
+    (raw_identifier
+      _ @variable)
+  ])
 
 (use_bound
   [
-    (identifier)
-    (raw_identifier)
-  ] @variable)
+    (identifier) @variable
+    (raw_identifier
+      _ @variable)
+  ])
 
 [
-  (shebang)
-  (line_comment)
-  (block_comment)
+  "#!"
+  "//"
+  (comment_text)
+  (comment_newline)
 ] @comment
 
+(block_comment
+  [
+    "/*"
+    "*/"
+  ] @comment)
+
+(nested_block_comment
+  [
+    "/*"
+    "*/"
+  ] @comment)
+
 [
-  (inner_line_doc)
-  (outer_line_doc)
-  (inner_block_doc)
-  (outer_block_doc)
+  "//!"
+  "///"
+  "/*!"
+  "/**"
+  (doc_text)
+  (doc_newline)
 ] @comment.documentation
+
+(inner_block_doc
+  "*/" @comment.documentation)
+
+(outer_block_doc
+  "*/" @comment.documentation)
+
+(nested_block_doc
+  [
+    "/*"
+    "*/"
+  ] @comment.documentation)
 
 [
   (tuple_index)
@@ -60,6 +94,7 @@
 
 (integer_literal
   [
+    "_"
     (literal_prefix)
     (literal_suffix)
   ] @number)
@@ -72,14 +107,19 @@
 
 (float_literal
   [
+    "_"
     (number_digits)
     (literal_suffix)
   ] @number.float)
 
+(character_content) @character
+
 [
-  "'"
-  (character_content)
-] @character
+  (char_literal
+    "'" @character)
+  (byte_literal
+    "'" @character)
+]
 
 (char_literal
   (literal_suffix) @character)
@@ -131,6 +171,9 @@
   ] @string)
 
 (escape_sequence
+  "_" @string.escape)
+
+(escape_sequence
   !prefix) @string.escape
 
 [
@@ -146,30 +189,41 @@
 
 [
   (bounds
-    (lifetime_token) @attribute)
+    (lifetime_token
+      _ @attribute))
   (generic_args
-    (lifetime_token) @attribute)
+    (lifetime_token
+      _ @attribute))
   (lifetime_bounds
-    (lifetime_token) @attribute)
+    (lifetime_token
+      _ @attribute))
   (lifetime_param
-    (lifetime_token) @attribute)
+    (lifetime_token
+      _ @attribute))
   (reference_type
-    (lifetime_token) @attribute)
+    (lifetime_token
+      _ @attribute))
   (self_param
-    (lifetime_token) @attribute)
+    (lifetime_token
+      _ @attribute))
   (use_bound
-    (lifetime_token) @attribute)
+    (lifetime_token
+      _ @attribute))
   (where_predicate
-    (lifetime_token) @attribute)
+    (lifetime_token
+      _ @attribute))
 ]
 
 [
   (break_expression
-    (lifetime_token) @label)
+    (lifetime_token
+      _ @label))
   (continue_expression
-    (lifetime_token) @label)
+    (lifetime_token
+      _ @label))
   (loop_label
-    (lifetime_token) @label)
+    (lifetime_token
+      _ @label))
 ]
 
 [
@@ -363,6 +417,23 @@
   .
   "(")
 
+[
+  (matcher_repetition
+    separator: [
+      (raw_identifier
+        _ @punctuation.delimiter)
+      (lifetime_token
+        _ @punctuation.delimiter)
+    ])
+  (transcriber_repetition
+    separator: [
+      (raw_identifier
+        _ @punctuation.delimiter)
+      (lifetime_token
+        _ @punctuation.delimiter)
+    ])
+]
+
 (matcher_repetition
   separator: [
     "!"
@@ -426,7 +497,6 @@
     "impl"
     "in"
     "let"
-    (lifetime_token)
     "loop"
     "macro"
     "match"
@@ -436,7 +506,6 @@
     "override"
     "priv"
     "pub"
-    (raw_identifier)
     "ref"
     "return"
     "self"
@@ -524,7 +593,6 @@
     "impl"
     "in"
     "let"
-    (lifetime_token)
     "loop"
     "macro"
     "match"
@@ -534,7 +602,6 @@
     "override"
     "priv"
     "pub"
-    (raw_identifier)
     "ref"
     "return"
     "self"
@@ -898,103 +965,119 @@
 
 (module
   name: [
-    (identifier)
-    (raw_identifier)
-  ] @module)
+    (identifier) @module
+    (raw_identifier
+      _ @module)
+  ])
 
 (struct_item
   name: [
-    (identifier)
-    (raw_identifier)
-  ] @type.definition)
+    (identifier) @type.definition
+    (raw_identifier
+      _ @type.definition)
+  ])
 
 (enumeration
   name: [
-    (identifier)
-    (raw_identifier)
-  ] @type.definition)
+    (identifier) @type.definition
+    (raw_identifier
+      _ @type.definition)
+  ])
 
 (union_item
   name: [
-    (identifier)
-    (raw_identifier)
-  ] @type.definition)
+    (identifier) @type.definition
+    (raw_identifier
+      _ @type.definition)
+  ])
 
 (type_alias
   name: [
-    (identifier)
-    (raw_identifier)
-  ] @type.definition)
+    (identifier) @type.definition
+    (raw_identifier
+      _ @type.definition)
+  ])
 
 (trait_item
   name: [
-    (identifier)
-    (raw_identifier)
-  ] @type.definition)
+    (identifier) @type.definition
+    (raw_identifier
+      _ @type.definition)
+  ])
 
 (enum_variant
   name: [
-    (identifier)
-    (raw_identifier)
-  ] @constructor)
+    (identifier) @constructor
+    (raw_identifier
+      _ @constructor)
+  ])
 
 (constant_item
   name: [
-    (identifier)
-    (raw_identifier)
-  ] @constant)
+    (identifier) @constant
+    (raw_identifier
+      _ @constant)
+  ])
 
 (static_item
   name: [
-    (identifier)
-    (raw_identifier)
-  ] @constant)
+    (identifier) @constant
+    (raw_identifier
+      _ @constant)
+  ])
 
 (const_param
   name: [
-    (identifier)
-    (raw_identifier)
-  ] @constant)
+    (identifier) @constant
+    (raw_identifier
+      _ @constant)
+  ])
 
 (type_param
   name: [
-    (identifier)
-    (raw_identifier)
-  ] @type)
+    (identifier) @type
+    (raw_identifier
+      _ @type)
+  ])
 
 (type_path
   (type_path_segment
     [
-      (identifier)
-      (raw_identifier)
-    ] @type) .)
+      (identifier) @type
+      (raw_identifier
+        _ @type)
+    ]) .)
 
 (qualified_type_path
   (type_path_segment
     [
-      (identifier)
-      (raw_identifier)
-    ] @type) .)
+      (identifier) @type
+      (raw_identifier
+        _ @type)
+    ]) .)
 
 (associated_type_binding
   .
   [
-    (identifier)
-    (raw_identifier)
-  ] @type)
+    (identifier) @type
+    (raw_identifier
+      _ @type)
+  ])
 
 (function
   name: [
-    (identifier)
-    (raw_identifier)
-  ] @function)
+    (identifier) @function
+    (raw_identifier
+      _ @function)
+  ])
 
 (associated_item
   (function
     name: [
-      (identifier)
-      (raw_identifier)
-    ] @function.method
+      (identifier) @function.method
+      (raw_identifier
+        _ @function.method)
+    ]
     (function_parameters
       (function_param
         (self_param)))))
@@ -1003,50 +1086,57 @@
   pattern: (identifier_pattern
     !pattern
     name: [
-      (identifier)
-      (raw_identifier)
-    ] @variable.parameter))
+      (identifier) @variable.parameter
+      (raw_identifier
+        _ @variable.parameter)
+    ]))
 
 (closure_param
   pattern: (identifier_pattern
     !pattern
     name: [
-      (identifier)
-      (raw_identifier)
-    ] @variable.parameter))
+      (identifier) @variable.parameter
+      (raw_identifier
+        _ @variable.parameter)
+    ]))
 
 (bare_function_param
   [
-    (identifier)
-    (raw_identifier)
-  ] @variable.parameter)
+    (identifier) @variable.parameter
+    (raw_identifier
+      _ @variable.parameter)
+  ])
 
 (self_param
   "self" @variable.parameter.builtin)
 
 (struct_field
   name: [
-    (identifier)
-    (raw_identifier)
-  ] @variable.member)
+    (identifier) @variable.member
+    (raw_identifier
+      _ @variable.member)
+  ])
 
 (struct_expr_field
   name: [
-    (identifier)
-    (raw_identifier)
-  ] @variable.member)
+    (identifier) @variable.member
+    (raw_identifier
+      _ @variable.member)
+  ])
 
 (struct_pattern_field
   name: [
-    (identifier)
-    (raw_identifier)
-  ] @variable.member)
+    (identifier) @variable.member
+    (raw_identifier
+      _ @variable.member)
+  ])
 
 (field_expression
   name: [
-    (identifier)
-    (raw_identifier)
-  ] @variable.member)
+    (identifier) @variable.member
+    (raw_identifier
+      _ @variable.member)
+  ])
 
 (call_expression
   function: (path_expression
@@ -1054,30 +1144,34 @@
       (path_in_expression
         (path_expr_segment
           [
-            (identifier)
-            (raw_identifier)
-          ] @function.call) .)
+            (identifier) @function.call
+            (raw_identifier
+              _ @function.call)
+          ]) .)
       (qualified_path_in_expression
         (path_expr_segment
           [
-            (identifier)
-            (raw_identifier)
-          ] @function.call) .)
+            (identifier) @function.call
+            (raw_identifier
+              _ @function.call)
+          ]) .)
     ]))
 
 (method_call_expression
   method: (path_expr_segment
     [
-      (identifier)
-      (raw_identifier)
-    ] @function.method.call))
+      (identifier) @function.method.call
+      (raw_identifier
+        _ @function.method.call)
+    ]))
 
 (attr
   path: (simple_path
     [
-      (identifier)
-      (raw_identifier)
-    ] @attribute .))
+      (identifier) @attribute
+      (raw_identifier
+        _ @attribute)
+    ] .))
 
 (inner_attribute
   "!" @punctuation.special)
@@ -1085,9 +1179,10 @@
 (macro_invocation
   path: (simple_path
     [
-      (identifier)
-      (raw_identifier)
-    ] @function.macro .))
+      (identifier) @function.macro
+      (raw_identifier
+        _ @function.macro)
+    ] .))
 
 (macro_invocation
   "!" @punctuation.special)
@@ -1095,18 +1190,20 @@
 (macro_invocation_semi
   path: (simple_path
     [
-      (identifier)
-      (raw_identifier)
-    ] @function.macro .))
+      (identifier) @function.macro
+      (raw_identifier
+        _ @function.macro)
+    ] .))
 
 (macro_invocation_semi
   "!" @punctuation.special)
 
 (simple_path
   [
-    (identifier)
-    (raw_identifier)
-  ] @variable
+    (identifier) @variable
+    (raw_identifier
+      _ @variable)
+  ]
   .
   "::" .)
 
@@ -1115,9 +1212,10 @@
 
 (macro_rules_definition
   name: [
-    (identifier)
-    (raw_identifier)
-  ] @function.macro)
+    (identifier) @function.macro
+    (raw_identifier
+      _ @function.macro)
+  ])
 
 (macro_binding
   name: _ @variable.parameter)

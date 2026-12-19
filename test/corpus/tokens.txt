@@ -8,14 +8,19 @@ r#gen!('a 'a' 'r#type 'static r#match b'\xFF');
   (item
     (macro_invocation_semi
       path: (simple_path
-        (raw_identifier))
+        (raw_identifier
+          (identifier_text)))
       tree: (delim_token_tree
-        (lifetime_token)
+        (lifetime_token
+          (identifier_text))
         (char_literal
           (character_content))
-        (lifetime_token)
-        (lifetime_token)
-        (raw_identifier)
+        (lifetime_token
+          (identifier_text))
+        (lifetime_token
+          (identifier_text))
+        (raw_identifier
+          (identifier_text))
         (byte_literal
           (literal_prefix)
           (escape_sequence
@@ -82,6 +87,8 @@ A reserved raw identifier cannot split into punctuation and a keyword
 m!{r#self}
 ---
 
+
+
 ==================
 Quoted strings own contiguous text, individual escapes and macro suffixes
 ==================
@@ -112,6 +119,7 @@ m!{"" "字\n\\tail\"\t"型 b"\xFF" c"\u{10_FFFF}" r"\n"}
           (literal_prefix)
           (escape_sequence
             prefix: (escape_prefix)
+            (escape_digits)
             (escape_digits)))
         (raw_string_literal
           (literal_prefix)
@@ -124,12 +132,16 @@ Unguarded and guarded quotes are distinct in Edition 2024
 m!{#"text"#}
 ---
 
+
+
 ==================
 A touching identifier and quote form a reserved prefix
 :error
 ==================
 m!{prefix"x"}
 ---
+
+
 
 ==================
 A trailing decimal point, range and field access choose distinct numeric boundaries
@@ -183,8 +195,10 @@ An exponent requires a decimal digit
 m!{2e+}
 ---
 
+
+
 ==================
-Numeric macro tokens retain suffixes that their literal expressions reject
+Numeric macro tokens retain suffixes independently of radix and type
 ==================
 m!{0b1f32 0o7oct 0xFE_tag 1.25u8}
 ---
@@ -212,6 +226,61 @@ m!{0b1f32 0o7oct 0xFE_tag 1.25u8}
           (decimal_point)
           fraction: (number_digits)
           (literal_suffix))))))
+
+==================
+An inactive function still owns the entire float token including its suffix
+==================
+#[cfg(false)] fn f(){2.0f80}
+---
+
+(crate
+  (item
+    (outer_attribute
+      (attr
+        path: (simple_path
+          (identifier))
+        input: (delim_token_tree)))
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        value: (literal_expression
+          (float_literal
+            integer: (number_digits)
+            (decimal_point)
+            fraction: (number_digits)
+            (literal_suffix)))))))
+
+==================
+An adjacent as belongs to the string before a bitwise and
+==================
+fn f() { "abc"as &str }
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        value: (arithmetic_or_logical_expression
+          left: (literal_expression
+            (string_literal
+              (string_content)
+              (literal_suffix)))
+          right: (path_expression
+            (path_in_expression
+              (path_expr_segment
+                (identifier)))))))))
+
+==================
+A single underscore is not a literal suffix
+:error
+==================
+#[cfg(false)] fn f(){ "x"_ }
+---
+
+
 
 ==================
 Only Unicode scalar values are valid Unicode escapes

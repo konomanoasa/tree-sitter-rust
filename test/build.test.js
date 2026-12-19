@@ -44,11 +44,7 @@ test("npm metadata matches the grammar and license", {
     ),
   );
   const { grammars, bindings } = configuration;
-  assert.equal(grammars.length, 1);
   const [grammar] = grammars;
-  assert.equal(grammar.name, "rust");
-  assert.equal(grammar.scope, "source.rust");
-  assert.deepEqual(grammar["file-types"], ["rs"]);
   assert.deepEqual(
     Object.keys(bindings)
       .filter((key) => bindings[key])
@@ -57,6 +53,20 @@ test("npm metadata matches the grammar and license", {
   );
   assert.ok(
     readFileSync(join(root, grammar.highlights), "utf8").includes("@function"),
+  );
+});
+
+test("Grammar names, scopes, paths and file types match the supported languages", () => {
+  assert.deepEqual(
+    configuration.grammars.map(
+      ({ name, scope, path, "file-types": fileTypes }) => [
+        name,
+        scope,
+        path,
+        fileTypes,
+      ],
+    ),
+    [["rust", "source.rust", ".", ["rs"]]],
   );
 });
 
@@ -223,7 +233,7 @@ function assertArchiveGrammars(source, directory) {
     [
       "--input-type=module",
       "--eval",
-      "import { generateParsers } from './scripts/tree-sitter.js'; generateParsers(process.argv[1]);",
+      "import { generateParser } from './scripts/tree-sitter.js'; generateParser(process.argv[1]);",
       generated,
     ],
     source,

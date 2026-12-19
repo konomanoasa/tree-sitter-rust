@@ -105,11 +105,13 @@ extern { fn f(); }
           (function_parameters))))))
 
 ==================
-An adjacent as suffix cannot be split into a string expression and a cast
+An ABI string cannot have a suffix even when its function is inactive
 :error
 ==================
-const A: &str = "abc"as &str;
+#[cfg(false)] extern "C"tag fn f() {}
 ---
+
+
 
 ==================
 A restricted visibility can name a module behind a double colon
@@ -132,6 +134,8 @@ Edition 2024 rejects relative restricted visibility
 ==================
 pub(in parent) struct S;
 ---
+
+
 
 ==================
 An inherent implementation reads a single angle-bracketed name before a path as generic parameters
@@ -201,7 +205,8 @@ unsafe extern "C" { fn f(r#type: u8, _: i32, ap: ...); }
           (function_parameters
             (function_param
               pattern: (identifier_pattern
-                name: (raw_identifier))
+                name: (raw_identifier
+                  (identifier_text)))
               type: (type_path
                 (type_path_segment
                   (identifier))))
@@ -269,11 +274,67 @@ unsafe extern "C" fn defined(ap: ...) {}
       body: (block_expression))))
 
 ==================
-A typed self receiver requires an associated function
+A free function terminated by a semicolon keeps its typed receiver
+==================
+fn free(self: Box<Self>);
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters
+        (function_param
+          (self_param
+            type: (type_path
+              (type_path_segment
+                (identifier)
+                (generic_args
+                  (type_path
+                    (type_path_segment)))))))))))
+
+==================
+An inactive impl method still needs a body or a semicolon
 :error
 ==================
-fn free(self: Box<Self>) {}
+#[cfg(false)] impl S { fn f() }
 ---
+
+
+
+==================
+A declaration in an impl and a body in an external block retain their written endings
+==================
+impl S { fn f(); }
+unsafe extern { fn g() {} }
+---
+
+(crate
+  (item
+    (inherent_impl
+      type: (type_path
+        (type_path_segment
+          (identifier)))
+      (associated_item
+        (function
+          name: (identifier)
+          (function_parameters)))))
+  (item
+    (extern_block
+      (external_item
+        (function
+          name: (identifier)
+          (function_parameters)
+          body: (block_expression))))))
+
+==================
+A receiver cannot follow an ordinary parameter
+:error
+==================
+fn f(x: T, self);
+---
+
+
 
 ==================
 A parameter that starts like a receiver cannot be a pattern
@@ -281,6 +342,8 @@ A parameter that starts like a receiver cannot be a pattern
 ==================
 fn f(&self: T) {}
 ---
+
+
 
 ==================
 A borrowed receiver can end in a colon
@@ -309,6 +372,8 @@ A borrowed receiver cannot have a type
 impl S { fn f(&self: T) {} }
 ---
 
+
+
 ==================
 A typed receiver can have the never type
 ==================
@@ -329,7 +394,7 @@ trait T { fn f(self: !) {} }
           body: (block_expression))))))
 
 ==================
-Async precedes safe behind const or without a visibility
+Async safe functions keep their bodies and associated item owners
 ==================
 async safe fn f() {}
 pub const async safe extern "C" fn g() {}
@@ -416,11 +481,140 @@ fn f() { pub safe static A: () = (); }
             value: (tuple_expression)))))))
 
 ==================
-A safe qualifier cannot start a function in a block
+Local functions and statics keep safe without visibility
+==================
+fn f() { safe fn g() {} safe static S: () = (); }
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (item
+          (function
+            name: (identifier)
+            (function_parameters)
+            body: (block_expression)))
+        (item
+          (static_item
+            name: (identifier)
+            type: (tuple_type)
+            value: (tuple_expression)))))))
+
+==================
+A foreign function owns its qualifiers and ABI before configuration
+:cst
+==================
+unsafe extern "C" { const async unsafe extern "Rust" fn f(...); }
+---
+
+0:0  - 0:65   crate
+0:0  - 0:65     item
+0:0  - 0:65       extern_block
+0:0  - 0:6          "unsafe"
+0:7  - 0:13         "extern"
+0:14 - 0:17         string_literal
+0:14 - 0:15           "\""
+0:15 - 0:16           string_content `C`
+0:16 - 0:17           "\""
+0:18 - 0:19         "{"
+0:20 - 0:63         external_item
+0:20 - 0:63           function
+0:20 - 0:25             "const"
+0:26 - 0:31             "async"
+0:32 - 0:38             "unsafe"
+0:39 - 0:45             "extern"
+0:46 - 0:52             string_literal
+0:46 - 0:47               "\""
+0:47 - 0:51               string_content `Rust`
+0:51 - 0:52               "\""
+0:53 - 0:55             "fn"
+0:56 - 0:57             name: identifier `f`
+0:57 - 0:62             function_parameters
+0:57 - 0:58               "("
+0:58 - 0:61               function_param
+0:58 - 0:61                 "..."
+0:61 - 0:62               ")"
+0:62 - 0:63             ";"
+0:64 - 0:65         "}"
+
+==================
+An inactive foreign function still requires const before async
 :error
 ==================
-fn f() { safe fn g() {} }
+unsafe extern "C" { #[cfg(false)] async const fn f(); }
 ---
+
+
+
+==================
+An inactive external block still forbids two safety qualifiers
+:error
+==================
+#[cfg(false)] unsafe extern "C" { safe unsafe fn f(); }
+---
+
+
+
+==================
+A constant named safe and a call to safe keep their identifiers
+==================
+fn f() { const safe: T = v; safe(); }
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (item
+          (constant_item
+            name: (identifier)
+            type: (type_path
+              (type_path_segment
+                (identifier)))
+            value: (path_expression
+              (path_in_expression
+                (path_expr_segment
+                  (identifier))))))
+        (expression_statement
+          (call_expression
+            function: (path_expression
+              (path_in_expression
+                (path_expr_segment
+                  (identifier))))
+            (call_arguments)))))))
+
+==================
+A foreign function retains parameters after its ellipsis before configuration
+==================
+unsafe extern "C" { fn f(..., #[cfg(false)] x: i32); }
+---
+
+(crate
+  (item
+    (extern_block
+      (string_literal
+        (string_content))
+      (external_item
+        (function
+          name: (identifier)
+          (function_parameters
+            (function_param)
+            (function_param
+              (outer_attribute
+                (attr
+                  path: (simple_path
+                    (identifier))
+                  input: (delim_token_tree)))
+              pattern: (identifier_pattern
+                name: (identifier))
+              type: (type_path
+                (type_path_segment
+                  (identifier))))))))))
 
 ==================
 A variadic function definition needs a parameter pattern
@@ -428,6 +622,8 @@ A variadic function definition needs a parameter pattern
 ==================
 unsafe extern "C" fn defined(...) {}
 ---
+
+
 
 ==================
 A macro invocation can name a parameter of a function without a body
@@ -475,18 +671,46 @@ extern "C" { fn f(m!(): U, m!(): ...); }
                 tree: (delim_token_tree)))))))))
 
 ==================
-A declaration without a body cannot destructure a trait parameter
-:error
+An external declaration retains binding modifiers and tuple patterns
 ==================
-trait T { fn f((x, y): (u8, u8)); }
+unsafe extern "C" { fn f(mut x: u8, (a, b): T); }
 ---
 
+(crate
+  (item
+    (extern_block
+      (string_literal
+        (string_content))
+      (external_item
+        (function
+          name: (identifier)
+          (function_parameters
+            (function_param
+              pattern: (identifier_pattern
+                name: (identifier))
+              type: (type_path
+                (type_path_segment
+                  (identifier))))
+            (function_param
+              pattern: (tuple_pattern
+                (pattern
+                  (identifier_pattern
+                    name: (identifier)))
+                (pattern
+                  (identifier_pattern
+                    name: (identifier))))
+              type: (type_path
+                (type_path_segment
+                  (identifier))))))))))
+
 ==================
-External parameters cannot use binding modifiers
+An inactive external declaration still needs the parameter type
 :error
 ==================
-unsafe extern "C" { fn f(mut x: u8); }
+#[cfg(false)] unsafe extern { fn f((a, b)); }
 ---
+
+
 
 ==================
 A keyword lifetime is permitted in a token tree but not a reference type
@@ -495,6 +719,8 @@ A keyword lifetime is permitted in a token tree but not a reference type
 type A = &'fn u8;
 ---
 
+
+
 ==================
 An external reference to the current crate requires a rename
 :error
@@ -502,12 +728,16 @@ An external reference to the current crate requires a rename
 extern crate self;
 ---
 
+
+
 ==================
 A free type alias requires its definition
 :error
 ==================
 type T;
 ---
+
+
 
 ==================
 A trait declaration permits a mutable name and its default method permits a tuple pattern
@@ -559,6 +789,8 @@ An associated constant declaration requires a name
 trait T { const _: u8; }
 ---
 
+
+
 ==================
 An associated constant definition requires a name
 :error
@@ -566,12 +798,37 @@ An associated constant definition requires a name
 impl S { const _: u8 = 1; }
 ---
 
+
+
 ==================
-A single-name binder cannot start a where predicate
-:error
+A qualified type path can start the first where predicate
 ==================
 fn f<T>() where <T>::U: Copy {}
 ---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (generic_params
+        (type_param
+          name: (identifier)))
+      (function_parameters)
+      (where_clause
+        (where_predicate
+          (qualified_type_path
+            (qualified_path_type
+              type: (type_path
+                (type_path_segment
+                  (identifier))))
+            (type_path_segment
+              (identifier)))
+          (bounds
+            (trait_bound
+              (type_path
+                (type_path_segment
+                  (identifier)))))))
+      body: (block_expression))))
 
 ==================
 An underscore cannot name an inherent impl parameter
@@ -580,12 +837,16 @@ An underscore cannot name an inherent impl parameter
 impl <_>::V {}
 ---
 
+
+
 ==================
 Self cannot name an inherent impl parameter
 :error
 ==================
 impl <Self>::V {}
 ---
+
+
 
 ==================
 Dyn before a relaxed bound cannot name an inherent impl parameter
@@ -594,6 +855,8 @@ Dyn before a relaxed bound cannot name an inherent impl parameter
 impl <dyn ?Sized>::V {}
 ---
 
+
+
 ==================
 Restricted tuple field visibility requires a following type
 :error
@@ -601,19 +864,43 @@ Restricted tuple field visibility requires a following type
 struct S(pub (crate));
 ---
 
-==================
-A const qualifier cannot precede safe fn
-:error
-==================
-const safe fn f() {}
----
+
 
 ==================
-A public function cannot place async directly before safe
-:error
+Safe follows const or a public async qualifier
+:cst
 ==================
+const safe fn f() {}
 pub async safe fn f() {}
 ---
+
+0:0  - 1:24   crate
+0:0  - 0:20     item
+0:0  - 0:20       function
+0:0  - 0:5          "const"
+0:6  - 0:10         "safe"
+0:11 - 0:13         "fn"
+0:14 - 0:15         name: identifier `f`
+0:15 - 0:17         function_parameters
+0:15 - 0:16           "("
+0:16 - 0:17           ")"
+0:18 - 0:20         body: block_expression
+0:18 - 0:19           "{"
+0:19 - 0:20           "}"
+1:0  - 1:24     item
+1:0  - 1:3        visibility
+1:0  - 1:3          "pub"
+1:4  - 1:24       function
+1:4  - 1:9          "async"
+1:10 - 1:14         "safe"
+1:15 - 1:17         "fn"
+1:18 - 1:19         name: identifier `f`
+1:19 - 1:21         function_parameters
+1:19 - 1:20           "("
+1:20 - 1:21           ")"
+1:22 - 1:24         body: block_expression
+1:22 - 1:23           "{"
+1:23 - 1:24           "}"
 
 ==================
 Tuple field visibility stops before an ordinary parenthesized type

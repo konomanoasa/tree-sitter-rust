@@ -215,7 +215,36 @@ static void repetition_open_keeps_lookahead_within_its_group(void) {
   assert(nested.marked == 1 && nested.position == strlen("($ /* gap */ "));
 }
 
+static void lookahead_stops_at_the_first_leaf(void) {
+  static const struct {
+    const char *source;
+    int kind;
+    size_t end;
+  } cases[] = {
+    {"123_4e1", FLOAT_DIGITS, 3},
+    {"1_23u8", INTEGER_DIGITS, 1},
+    {"//// plain", LINE_COMMENT, 2},
+    {"/// doc", OUTER_LINE_DOC, 3},
+    {"/**/", BLOCK_COMMENT, 2},
+    {"/** doc */", OUTER_BLOCK_DOC, 3},
+    {"a/*b*/", BLOCK_TEXT, 1},
+    {"x\r\n", LINE_TEXT, 1},
+  };
+  for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
+    Input input = input_for(cases[i].source);
+    bool valid[TOKEN_TYPE_COUNT] = {false};
+    valid[cases[i].kind] = true;
+    if (cases[i].kind == FLOAT_DIGITS) valid[INTEGER_DIGITS] = true;
+    if (cases[i].kind == BLOCK_TEXT) valid[BLOCK_END] = true;
+    if (cases[i].kind == LINE_TEXT) valid[LINE_END] = true;
+    assert(tree_sitter_rust_external_scanner_scan(NULL, &input.lexer, valid));
+    assert(input.lexer.result_symbol == cases[i].kind);
+    assert(input.marked == cases[i].end);
+  }
+}
+
 int main(void) {
+  lookahead_stops_at_the_first_leaf();
   repetition_open_keeps_lookahead_within_its_group();
   source_start_returns_only_an_enabled_marker();
   brace_lookahead_survives_serialization_without_consuming_comments();

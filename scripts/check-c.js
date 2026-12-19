@@ -11,8 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
-import tokens from "../src/tokens.json" with { type: "json" };
-import { root } from "./tree-sitter.js";
+import { root, tokenName } from "./tree-sitter.js";
 
 const warnings = ["-Wall", "-Wextra", "-Werror", "-pedantic"];
 const scanner = "src/scanner.c";
@@ -123,12 +122,9 @@ function checkExternalTokenOrder(clang, directory) {
   const grammar = JSON.parse(
     readFileSync(join(root, "src/grammar.json"), "utf8"),
   );
-  const enumerators = new Map(
-    tokens.externals.map(({ name, scanner }) => [name, scanner]),
-  );
   const assertions = grammar.externals.map(
     ({ name }, index) =>
-      `typedef char external_${index}[${enumerators.get(name)} == ${index} ? 1 : -1];`,
+      `typedef char external_${index}[${tokenName(name)} == ${index} ? 1 : -1];`,
   );
   assertions.push(
     `typedef char external_count[TOKEN_TYPE_COUNT == ${grammar.externals.length} ? 1 : -1];`,

@@ -608,7 +608,7 @@ test("Only standalone parameter bindings receive the parameter capture", () => {
       .captures(tree.rootNode)
       .filter(({ name }) => name === "variable.parameter")
       .map(({ node }) => node.text),
-    ["plain", "r#type"],
+    ["plain", "r#", "type"],
   );
 });
 
@@ -662,12 +662,33 @@ test("An escape_digits query selects only the digits of hex and Unicode escapes"
         node.parent?.children.map((part) => part.text),
       ]),
     [
-      ["string_literal", "4_1", ["\\u", "{", "4_1", "}"]],
+      ["string_literal", "4", ["\\u", "{", "4", "_", "1", "}"]],
+      ["string_literal", "1", ["\\u", "{", "4", "_", "1", "}"]],
       ["string_literal", "41", ["\\x", "41"]],
       ["char_literal", "41", ["\\u", "{", "41", "}"]],
       ["byte_literal", "FF", ["\\x", "FF"]],
       ["byte_string_literal", "80", ["\\x", "80"]],
-      ["c_string_literal", "10_FFFF", ["\\u", "{", "10_FFFF", "}"]],
+      ["c_string_literal", "10", ["\\u", "{", "10", "_", "FFFF", "}"]],
+      ["c_string_literal", "FFFF", ["\\u", "{", "10", "_", "FFFF", "}"]],
+    ],
+  );
+});
+
+test("Expression suffixes inherit their literal captures even when the item is inactive", () => {
+  const source = `#[cfg(false)] fn f(){(2.0f80, 0invalidSuffix, "x"tag, 'a'名前)}`;
+  const root = createParser().parse(source).rootNode;
+  assert.equal(root.hasError, false);
+  const query = new Parser.Query(rust, rust.HIGHLIGHTS_QUERY);
+  assert.deepEqual(
+    query
+      .captures(root)
+      .filter(({ node }) => node.type === "literal_suffix")
+      .map(({ node, name }) => [node.text, name]),
+    [
+      ["f80", "number.float"],
+      ["invalidSuffix", "number"],
+      ["tag", "string"],
+      ["名前", "character"],
     ],
   );
 });
@@ -692,16 +713,17 @@ test("Numeric leaf queries return the original radix, digit runs, exponent and s
   const texts = (kind) => parts.get(kind)?.map(({ node }) => node.text);
   assert.deepEqual(texts("literal_prefix"), ["0x", "0o", "0b", "0x"]);
   assert.deepEqual(texts("number_digits"), [
-    "ff_",
-    "_7",
+    "ff",
+    "7",
     "10",
     "1",
     "5",
     "2",
     "1",
-    "_03",
+    "03",
     "FE",
-    "1_000",
+    "1",
+    "000",
     "4",
     "9",
   ]);
@@ -748,6 +770,34 @@ test("Never types, rest patterns and struct updates capture the anonymous punctu
       ["!", "type.builtin", 0],
       ["..", "operator", 0],
       ["..", "operator", 0],
+    ],
+  );
+});
+
+test("separators and nested documentation delimiters inherit the role of their literal or comment", () => {
+  const root = createParser().parse(
+    String.raw`/** a /*b*/ */ m!{0x1_2 1.0_2 "\u{4_1}"}`,
+  ).rootNode;
+  assert.equal(root.hasError, false);
+  const query = new Parser.Query(rust, rust.HIGHLIGHTS_QUERY);
+  assert.deepEqual(
+    query
+      .captures(root)
+      .filter(
+        ({ node, name }) => node.text === "_" || name.startsWith("comment"),
+      )
+      .map(({ node, name }) => [node.text, name]),
+    [
+      ["/**", "comment.documentation"],
+      [" a ", "comment.documentation"],
+      ["/*", "comment.documentation"],
+      ["b", "comment.documentation"],
+      ["*/", "comment.documentation"],
+      [" ", "comment.documentation"],
+      ["*/", "comment.documentation"],
+      ["_", "number"],
+      ["_", "number.float"],
+      ["_", "string.escape"],
     ],
   );
 });

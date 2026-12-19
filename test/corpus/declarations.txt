@@ -10,13 +10,15 @@ struct S<'a, T>(&'a T);
       name: (identifier)
       (generic_params
         (lifetime_param
-          name: (lifetime_token))
+          name: (lifetime_token
+            (identifier_text)))
         (type_param
           name: (identifier)))
       (tuple_fields
         (tuple_field
           type: (reference_type
-            lifetime: (lifetime_token)
+            lifetime: (lifetime_token
+              (identifier_text))
             type: (type_path
               (type_path_segment
                 (identifier)))))))))
@@ -59,7 +61,8 @@ fn f() where for<'a> F: Copy, for<'b> fn(&'b u8): Copy {}
           (for_lifetimes
             (generic_params
               (lifetime_param
-                name: (lifetime_token))))
+                name: (lifetime_token
+                  (identifier_text)))))
           (type_path
             (type_path_segment
               (identifier)))
@@ -72,11 +75,13 @@ fn f() where for<'a> F: Copy, for<'b> fn(&'b u8): Copy {}
           (for_lifetimes
             (generic_params
               (lifetime_param
-                name: (lifetime_token))))
+                name: (lifetime_token
+                  (identifier_text)))))
           (bare_function_type
             (bare_function_param
               (reference_type
-                lifetime: (lifetime_token)
+                lifetime: (lifetime_token
+                  (identifier_text))
                 type: (type_path
                   (type_path_segment
                     (identifier))))))
@@ -99,7 +104,8 @@ type T = use<'a, N>;
       name: (identifier)
       type: (trait_object_type
         (use_bound
-          (lifetime_token)
+          (lifetime_token
+            (identifier_text))
           (identifier))))))
 
 ==================
@@ -151,12 +157,16 @@ A lifetime cannot follow a positional type argument
 type A = T<u8, 'a>;
 ---
 
+
+
 ==================
 A trait declares associated type bounds without a default definition
 :error
 ==================
 trait T { type A = (); }
 ---
+
+
 
 ==================
 An impl defines its associated type without result bounds
@@ -165,6 +175,8 @@ An impl defines its associated type without result bounds
 impl T for S { type A: Copy = (); }
 ---
 
+
+
 ==================
 An inherent implementation cannot define an associated type
 :error
@@ -172,12 +184,16 @@ An inherent implementation cannot define an associated type
 impl S { type A = (); }
 ---
 
+
+
 ==================
 A struct field requires its type
 :error
 ==================
 struct S { x: }
 ---
+
+
 
 ==================
 A variadic function pointer owns the attribute on its final ellipsis
@@ -228,11 +244,57 @@ fn f() -> impl {}
       body: (block_expression))))
 
 ==================
-An ordinary parameter cannot follow a function pointer ellipsis
+A function pointer distinguishes its first receiver from a borrowed type path
+==================
+type F = fn(&self, &self::T);
+---
+
+(crate
+  (item
+    (type_alias
+      name: (identifier)
+      type: (bare_function_type
+        (bare_function_param
+          (self_param))
+        (bare_function_param
+          (reference_type
+            type: (type_path
+              (type_path_segment)
+              (type_path_segment
+                (identifier)))))))))
+
+==================
+An ellipsis cannot be followed by a receiver in a function pointer
 :error
 ==================
-type F = extern "C" fn(i32, ..., i32);
+#[cfg(false)] type F = extern "C" fn(ap: ..., self);
 ---
+
+
+
+==================
+A function pointer keeps the inactive parameter after an ellipsis
+==================
+type F = extern "C" fn(..., #[cfg(false)] i32);
+---
+
+(crate
+  (item
+    (type_alias
+      name: (identifier)
+      type: (bare_function_type
+        (string_literal
+          (string_content))
+        (bare_function_param)
+        (bare_function_param
+          (outer_attribute
+            (attr
+              path: (simple_path
+                (identifier))
+              input: (delim_token_tree)))
+          (type_path
+            (type_path_segment
+              (identifier))))))))
 
 ==================
 A variadic function pointer accepts an ellipsis as its only parameter
@@ -334,7 +396,8 @@ type A = T<'a, u8, -false, Item::<U>=V, Output:>;
         (type_path_segment
           (identifier)
           (generic_args
-            (lifetime_token)
+            (lifetime_token
+              (identifier_text))
             (type_path
               (type_path_segment
                 (identifier)))
@@ -358,6 +421,8 @@ A positional argument cannot follow an associated constraint
 ==================
 type A = T<Item = U, V>;
 ---
+
+
 
 ==================
 A tuple type can follow a literal const argument
@@ -385,12 +450,30 @@ A lifetime capture must precede type and const captures
 fn f<'a, T>() -> impl Sized + use<T, 'a> {}
 ---
 
+
+
 ==================
-A use bound cannot start a generic argument
-:error
+A use bound can supply a type argument or an associated type binding
 ==================
-type A = F<use<T>>;
+type A = F<use<T>, Item = use<U>>;
 ---
+
+(crate
+  (item
+    (type_alias
+      name: (identifier)
+      type: (type_path
+        (type_path_segment
+          (identifier)
+          (generic_args
+            (trait_object_type
+              (use_bound
+                (identifier)))
+            (associated_type_binding
+              (identifier)
+              (trait_object_type
+                (use_bound
+                  (identifier))))))))))
 
 ==================
 A where predicate bounds a function type or a reference to one with a result
@@ -464,26 +547,94 @@ A where clause of an associated type cannot follow predicates
 trait T { type X where Self: A where; }
 ---
 
-==================
-A where predicate cannot bound a pointer to a function type without a result
-:error
-==================
-fn f() where &fn(): A {}
----
+
 
 ==================
-A use bound cannot start the type of a where predicate
-:error
+A predicate colon follows a reference or raw pointer to a function with no return type
+==================
+fn f() where &fn(): A, *const fn(): B {}
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      (where_clause
+        (where_predicate
+          (reference_type
+            type: (bare_function_type))
+          (bounds
+            (trait_bound
+              (type_path
+                (type_path_segment
+                  (identifier))))))
+        (where_predicate
+          (raw_pointer_type
+            type: (bare_function_type))
+          (bounds
+            (trait_bound
+              (type_path
+                (type_path_segment
+                  (identifier)))))))
+      body: (block_expression))))
+
+==================
+A where predicate can constrain a type starting with a use bound
 ==================
 fn f() where use<T>: A {}
 ---
 
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      (where_clause
+        (where_predicate
+          (trait_object_type
+            (use_bound
+              (identifier)))
+          (bounds
+            (trait_bound
+              (type_path
+                (type_path_segment
+                  (identifier)))))))
+      body: (block_expression))))
+
 ==================
-A plus that ends a bound list cannot precede the trait of a qualified path
-:error
+A trailing plus belongs to the type before as in a qualified path
+:cst
 ==================
 type A = <dyn B + as C>::D;
 ---
+
+0:0  - 0:27   crate
+0:0  - 0:27     item
+0:0  - 0:27       type_alias
+0:0  - 0:4          "type"
+0:5  - 0:6          name: identifier `A`
+0:7  - 0:8          "="
+0:9  - 0:26         type: qualified_type_path
+0:9  - 0:23           qualified_path_type
+0:9  - 0:10             "<"
+0:10 - 0:17             type: trait_object_type
+0:10 - 0:13               "dyn"
+0:14 - 0:17               bounds
+0:14 - 0:15                 trait_bound
+0:14 - 0:15                   type_path
+0:14 - 0:15                     type_path_segment
+0:14 - 0:15                       identifier `B`
+0:16 - 0:17                 "+"
+0:18 - 0:20             "as"
+0:21 - 0:22             type_path
+0:21 - 0:22               type_path_segment
+0:21 - 0:22                 identifier `C`
+0:22 - 0:23             ">"
+0:23 - 0:25           "::"
+0:25 - 0:26           type_path_segment
+0:25 - 0:26             identifier `D`
+0:26 - 0:27         ";"
 
 ==================
 A higher-ranked trait bound can be the target of a reference type
@@ -496,19 +647,22 @@ type F = &'static for<'a> Fn(&'a T);
     (type_alias
       name: (identifier)
       type: (reference_type
-        lifetime: (lifetime_token)
+        lifetime: (lifetime_token
+          (identifier_text))
         type: (trait_object_type
           (trait_bound
             (for_lifetimes
               (generic_params
                 (lifetime_param
-                  name: (lifetime_token))))
+                  name: (lifetime_token
+                    (identifier_text)))))
             (type_path
               (type_path_segment
                 (identifier)
                 (type_path_fn
                   (reference_type
-                    lifetime: (lifetime_token)
+                    lifetime: (lifetime_token
+                      (identifier_text))
                     type: (type_path
                       (type_path_segment
                         (identifier)))))))))))))
@@ -519,6 +673,8 @@ A free type alias cannot declare bounds on its result
 ==================
 type A: Copy = u8;
 ---
+
+
 
 ==================
 The result of a single bound can be another bounded type or a macro invocation
@@ -543,7 +699,8 @@ fn f(x: impl Fn() -> m!(), y: &dyn Fn() -> a ::m!()) -> impl Fn() -> impl E {}
                     (identifier)
                     (type_path_fn
                       (reference_type
-                        lifetime: (lifetime_token)
+                        lifetime: (lifetime_token
+                          (identifier_text))
                         type: (trait_object_type
                           (trait_bound
                             (type_path
@@ -563,7 +720,8 @@ fn f(x: impl Fn() -> m!(), y: &dyn Fn() -> a ::m!()) -> impl Fn() -> impl E {}
                     (trait_bound
                       (type_path
                         (type_path_segment
-                          (raw_identifier)))))))))))))
+                          (raw_identifier
+                            (identifier_text))))))))))))))
   (item
     (function
       name: (identifier)
@@ -615,6 +773,8 @@ An ungrouped dyn return type leaves a following bound ambiguous
 ==================
 type F = dyn Fn(u8) -> dyn X + Send;
 ---
+
+
 
 ==================
 A generic trait segment can precede the end of a single dyn bound
