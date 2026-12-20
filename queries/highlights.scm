@@ -116,9 +116,9 @@
 
 [
   (char_literal
-    "'" @character)
+    "'" @punctuation.delimiter)
   (byte_literal
-    "'" @character)
+    "'" @punctuation.delimiter)
 ]
 
 (char_literal
@@ -644,9 +644,6 @@
 (let_statement
   "let" @keyword)
 
-(loop_expression
-  "in" @keyword)
-
 (match_guard_condition
   "let" @keyword)
 
@@ -811,13 +808,15 @@
   "match" @keyword.conditional)
 
 (break_expression
-  "break" @keyword.repeat)
+  "break" @keyword)
 
 (continue_expression
-  "continue" @keyword.repeat)
+  "continue" @keyword)
 
 (loop_expression
   [
+    "for"
+    "in"
     "loop"
     "while"
   ] @keyword.repeat)
@@ -920,9 +919,6 @@
     "extern"
     "crate"
   ] @keyword.import)
-
-(loop_expression
-  "for" @keyword.repeat)
 
 (type_cast_expression
   "as" @keyword.operator)
@@ -1035,9 +1031,9 @@
 
 (type_param
   name: [
-    (identifier) @type
+    (identifier) @type.definition
     (raw_identifier
-      _ @type)
+      _ @type.definition)
   ])
 
 (type_path
@@ -1217,11 +1213,68 @@
       _ @function.macro)
   ])
 
-(macro_binding
-  name: _ @variable.parameter)
+(_
+  "$"
+  name: [
+    "Self"
+    "_"
+    "abstract"
+    "as"
+    "async"
+    "await"
+    "become"
+    "box"
+    "break"
+    "const"
+    "continue"
+    "do"
+    "dyn"
+    "else"
+    "enum"
+    "extern"
+    "false"
+    "final"
+    "fn"
+    "for"
+    "gen"
+    (identifier)
+    "if"
+    "impl"
+    "in"
+    "let"
+    "loop"
+    "macro"
+    "match"
+    "mod"
+    "move"
+    "mut"
+    "override"
+    "priv"
+    "pub"
+    "ref"
+    "return"
+    "self"
+    "static"
+    "struct"
+    "super"
+    "trait"
+    "true"
+    "try"
+    "type"
+    "typeof"
+    "unsafe"
+    "unsized"
+    "use"
+    "virtual"
+    "where"
+    "while"
+    "yield"
+  ] @variable.parameter)
 
-(macro_metavariable
-  name: _ @variable)
+(_
+  "$"
+  name: (raw_identifier
+    _ @variable.parameter))
 
 (macro_metavariable
   name: "crate" @module.builtin)

@@ -93,16 +93,22 @@ test("Transcribed metavariables preserve their spelling independently of the mat
 });
 
 test("Long names and large matchers leave every transcribed metavariable intact", () => {
-  const long = "x".repeat(8192);
-  const bindings = Array.from({ length: 300 }, (_, i) => `$n${i}:tt`).join(" ");
-  const source = `macro_rules! m { (${bindings} $${long}:tt) => { $n0 $n299 $${long} $other } }`;
+  const nameBytes = 8192;
+  const bindingCount = 300;
+  const long = "x".repeat(nameBytes);
+  const bindings = Array.from(
+    { length: bindingCount },
+    (_, i) => `$n${i}:tt`,
+  ).join(" ");
+  const lastName = `n${bindingCount - 1}`;
+  const source = `macro_rules! m { (${bindings} $${long}:tt) => { $n0 $${lastName} $${long} $other } }`;
   const root = createParser().parse(source).rootNode;
   assert.equal(root.hasError, false);
   assert.deepEqual(
     root
       .descendantsOfType("macro_metavariable")
       .map((node) => node.childForFieldName("name")?.text),
-    ["n0", "n299", long, "other"],
+    ["n0", lastName, long, "other"],
   );
 });
 

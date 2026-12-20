@@ -51,7 +51,7 @@ static Input input_for(const char *text) {
 static void
 brace_lookahead_survives_serialization_without_consuming_comments(void) {
   void *state = tree_sitter_rust_external_scanner_create();
-  bool valid[TOKEN_TYPE_COUNT] = {[RBRACE] = true, [LET_ELSE] = true};
+  bool valid[TOKEN_COUNT] = {[RBRACE] = true, [LET_ELSE] = true};
   Input input = input_for("} /* nested /* c */ */ else");
   assert(tree_sitter_rust_external_scanner_scan(state, &input.lexer, valid));
   assert(input.lexer.result_symbol == RBRACE && input.marked == 1);
@@ -84,7 +84,7 @@ recovery_distinguishes_a_saved_literal_closer_from_a_new_opener(void) {
   };
   for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
     void *state = tree_sitter_rust_external_scanner_create();
-    bool open[TOKEN_TYPE_COUNT] = {false};
+    bool open[TOKEN_COUNT] = {false};
     open[cases[i].start] = true;
     Input input = input_for(cases[i].literal);
     assert(tree_sitter_rust_external_scanner_scan(state, &input.lexer, open));
@@ -98,8 +98,8 @@ recovery_distinguishes_a_saved_literal_closer_from_a_new_opener(void) {
     state = tree_sitter_rust_external_scanner_create();
     tree_sitter_rust_external_scanner_deserialize(state, buffer, length);
 
-    bool recovery[TOKEN_TYPE_COUNT];
-    for (unsigned j = 0; j < TOKEN_TYPE_COUNT; ++j) recovery[j] = true;
+    bool recovery[TOKEN_COUNT];
+    for (unsigned j = 0; j < TOKEN_COUNT; ++j) recovery[j] = true;
     input = input_for(cases[i].closer);
     assert(
       tree_sitter_rust_external_scanner_scan(state, &input.lexer, recovery)
@@ -129,7 +129,7 @@ static void raw_string_allows_255_hashes_and_rejects_256(void) {
     offset += hashes;
     text[offset] = 0;
     Input input = input_for(text);
-    bool valid[TOKEN_TYPE_COUNT] = {[RAW_STRING_START] = true};
+    bool valid[TOKEN_COUNT] = {[RAW_STRING_START] = true};
     bool accepted =
       tree_sitter_rust_external_scanner_scan(NULL, &input.lexer, valid);
     assert(accepted == (hashes == 255));
@@ -137,7 +137,7 @@ static void raw_string_allows_255_hashes_and_rejects_256(void) {
     assert(input.lexer.result_symbol == RAW_STRING_START && input.marked == 1);
     void *state = tree_sitter_rust_external_scanner_create();
     input = input_for(text + input.marked);
-    bool open[TOKEN_TYPE_COUNT] = {
+    bool open[TOKEN_COUNT] = {
       [RAW_OPEN_QUOTE] = true,
       [RAW_OPEN_HASHES] = true
     };
@@ -155,7 +155,7 @@ static void raw_string_allows_255_hashes_and_rejects_256(void) {
     state = tree_sitter_rust_external_scanner_create();
     tree_sitter_rust_external_scanner_deserialize(state, buffer, length);
     input = input_for(body);
-    bool inside[TOKEN_TYPE_COUNT] = {
+    bool inside[TOKEN_COUNT] = {
       [RAW_STRING_CONTENT] = true,
       [RAW_CLOSE_QUOTE] = true
     };
@@ -167,7 +167,7 @@ static void raw_string_allows_255_hashes_and_rejects_256(void) {
     assert(tree_sitter_rust_external_scanner_scan(state, &input.lexer, inside));
     assert(input.lexer.result_symbol == RAW_CLOSE_QUOTE && input.marked == 1);
     input = input_for(input.text + input.marked);
-    bool close[TOKEN_TYPE_COUNT] = {[RAW_CLOSE_HASHES] = true};
+    bool close[TOKEN_COUNT] = {[RAW_CLOSE_HASHES] = true};
     assert(tree_sitter_rust_external_scanner_scan(state, &input.lexer, close));
     assert(
       input.lexer.result_symbol == RAW_CLOSE_HASHES && mock_eof(&input.lexer)
@@ -178,7 +178,7 @@ static void raw_string_allows_255_hashes_and_rejects_256(void) {
 }
 
 static void source_start_returns_only_an_enabled_marker(void) {
-  bool valid[TOKEN_TYPE_COUNT] = {[FILE_START] = true};
+  bool valid[TOKEN_COUNT] = {[FILE_START] = true};
   Input input = input_for("#!tool");
   assert(!tree_sitter_rust_external_scanner_scan(NULL, &input.lexer, valid));
   valid[FILE_START] = false;
@@ -200,7 +200,7 @@ static void repetition_open_keeps_lookahead_within_its_group(void) {
     {"($name: $ty,* } fn after(){}", false},
     {"($name: $ty", false},
   };
-  bool valid[TOKEN_TYPE_COUNT] = {[REPETITION_OPEN] = true};
+  bool valid[TOKEN_COUNT] = {[REPETITION_OPEN] = true};
   for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
     Input input = input_for(cases[i].source);
     assert(
@@ -232,7 +232,7 @@ static void lookahead_stops_at_the_first_leaf(void) {
   };
   for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
     Input input = input_for(cases[i].source);
-    bool valid[TOKEN_TYPE_COUNT] = {false};
+    bool valid[TOKEN_COUNT] = {false};
     valid[cases[i].kind] = true;
     if (cases[i].kind == FLOAT_DIGITS) valid[INTEGER_DIGITS] = true;
     if (cases[i].kind == BLOCK_TEXT) valid[BLOCK_END] = true;

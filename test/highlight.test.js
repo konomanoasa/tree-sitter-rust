@@ -149,7 +149,18 @@ const cases = [
       [" "],
       ["loop", "keyword.repeat"],
       ["{", bracket],
-      ["break", "keyword.repeat"],
+      ["for", "keyword.repeat"],
+      [" "],
+      ["i", "variable"],
+      [" "],
+      ["in", "keyword.repeat"],
+      [" "],
+      ["x", "variable"],
+      ["{", bracket],
+      ["continue", "keyword"],
+      [";", delimiter],
+      ["}", bracket],
+      ["break", "keyword"],
       [" "],
       ["'outer", "label"],
       [";", delimiter],
@@ -207,13 +218,15 @@ const cases = [
       ["\\n", "string"],
       ['"#', "punctuation.delimiter"],
       [" "],
-      ["b'", "character"],
+      ["b", "character"],
+      ["'", delimiter],
       ["\\n", "string.escape"],
-      ["'suffix", "character"],
+      ["'", delimiter],
+      ["suffix", "character"],
       [" "],
-      ["'", "character"],
+      ["'", delimiter],
       ["\\u{E9}", "string.escape"],
-      ["'", "character"],
+      ["'", delimiter],
       ["}", bracket],
     ],
   },
@@ -389,7 +402,7 @@ const cases = [
       [" "],
       ["S", "type.definition"],
       ["<", bracket],
-      ["T", "type"],
+      ["T", "type.definition"],
       [">", bracket],
       [" "],
       ["{", bracket],
@@ -441,10 +454,10 @@ const cases = [
       ["/*gap*/", "comment"],
       ["(", bracket],
       ["$", special],
-      ["i", "variable"],
+      ["i", "variable.parameter"],
       [" "],
       ["$", special],
-      ["x", "variable"],
+      ["x", "variable.parameter"],
       [" true self + 'a "],
       [")", bracket],
       ["crate", delimiter],
@@ -453,7 +466,7 @@ const cases = [
     ],
   },
   {
-    name: "Macro rules distinguish bindings from transcribed names and doc comments from tokens",
+    name: "Macro parameters retain their capture in the transcriber except for the built-in crate path",
     parts: [
       ["/** Doc */", "comment.documentation"],
       [" "],
@@ -472,7 +485,7 @@ const cases = [
       ["=>", "operator"],
       ["{", bracket],
       ["$", special],
-      ["x", "variable"],
+      ["x", "variable.parameter"],
       [" "],
       ["$", special],
       ["crate", "module.builtin"],
@@ -530,12 +543,34 @@ test("Transcribed metavariables have the same capture with or without a matching
       )
       .map(({ name, node }) => [node.text, name]),
     [
-      ["l", "variable"],
-      ["b", "variable"],
-      ["arg", "variable"],
-      ["b", "variable"],
-      ["t", "variable"],
-      ["n", "variable"],
+      ["l", "variable.parameter"],
+      ["b", "variable.parameter"],
+      ["arg", "variable.parameter"],
+      ["b", "variable.parameter"],
+      ["t", "variable.parameter"],
+      ["n", "variable.parameter"],
+    ],
+  );
+});
+
+test("Raw identifiers and keyword metavariables keep parameter captures on their leaves", () => {
+  const tree = createParser().parse(
+    "macro_rules! m { ($r#type:ident $if:tt) => { $r#type $if $crate } }",
+  );
+  assert.equal(tree.rootNode.hasError, false);
+  const query = new Parser.Query(rust, rust.HIGHLIGHTS_QUERY);
+  assert.deepEqual(
+    query
+      .captures(tree.rootNode)
+      .filter(({ name }) => name === "variable.parameter")
+      .map(({ node }) => [node.text, node.childCount]),
+    [
+      ["r#", 0],
+      ["type", 0],
+      ["if", 0],
+      ["r#", 0],
+      ["type", 0],
+      ["if", 0],
     ],
   );
 });
