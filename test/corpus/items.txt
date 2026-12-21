@@ -138,10 +138,12 @@ pub(in parent) struct S;
 
 
 ==================
-An inherent implementation reads a single angle-bracketed name before a path as generic parameters
+An inherent implementation distinguishes parameters from the type of a qualified path
 ==================
 impl <T>::U {}
 impl <T as X>::V {}
+impl <'a>::B {}
+impl <'a + A>::B {}
 ---
 
 (crate
@@ -163,6 +165,29 @@ impl <T as X>::V {}
           (type_path
             (type_path_segment
               (identifier))))
+        (type_path_segment
+          (identifier)))))
+  (item
+    (inherent_impl
+      (generic_params
+        (lifetime_param
+          name: (lifetime_token
+            (identifier_text))))
+      type: (type_path
+        (type_path_segment
+          (identifier)))))
+  (item
+    (inherent_impl
+      type: (qualified_type_path
+        (qualified_path_type
+          type: (trait_object_type
+            (bounds
+              (lifetime_token
+                (identifier_text))
+              (trait_bound
+                (type_path
+                  (type_path_segment
+                    (identifier)))))))
         (type_path_segment
           (identifier))))))
 
@@ -783,19 +808,100 @@ trait T { fn f(&self, mut n: u8); fn g((x, y): (u8, u8)) {} }
           body: (block_expression))))))
 
 ==================
-An associated constant declaration requires a name
-:error
+Free constants and statics can omit an initializer and external statics can retain one
+==================
+const X: u8;
+static Y: u8;
+unsafe extern "C" { static Z: u8 = 1; }
+---
+
+(crate
+  (item
+    (constant_item
+      name: (identifier)
+      type: (type_path
+        (type_path_segment
+          (identifier)))))
+  (item
+    (static_item
+      name: (identifier)
+      type: (type_path
+        (type_path_segment
+          (identifier)))))
+  (item
+    (extern_block
+      (string_literal
+        (string_content))
+      (external_item
+        (static_item
+          name: (identifier)
+          type: (type_path
+            (type_path_segment
+              (identifier)))
+          value: (literal_expression
+            (integer_literal
+              integer: (number_digits))))))))
+
+==================
+Associated constants keep the underscore with or without an initializer
+:cst
 ==================
 trait T { const _: u8; }
+impl S { const _: u8 = 1; }
+---
+
+0:0  - 1:27   crate
+0:0  - 0:24     item
+0:0  - 0:24       trait_item
+0:0  - 0:5          "trait"
+0:6  - 0:7          name: identifier `T`
+0:8  - 0:9          "{"
+0:10 - 0:22         associated_item
+0:10 - 0:22           constant_item
+0:10 - 0:15             "const"
+0:16 - 0:17             "_"
+0:17 - 0:18             ":"
+0:19 - 0:21             type: type_path
+0:19 - 0:21               type_path_segment
+0:19 - 0:21                 identifier `u8`
+0:21 - 0:22             ";"
+0:23 - 0:24         "}"
+1:0  - 1:27     item
+1:0  - 1:27       inherent_impl
+1:0  - 1:4          "impl"
+1:5  - 1:6          type: type_path
+1:5  - 1:6            type_path_segment
+1:5  - 1:6              identifier `S`
+1:7  - 1:8          "{"
+1:9  - 1:25         associated_item
+1:9  - 1:25           constant_item
+1:9  - 1:14             "const"
+1:15 - 1:16             "_"
+1:16 - 1:17             ":"
+1:18 - 1:20             type: type_path
+1:18 - 1:20               type_path_segment
+1:18 - 1:20                 identifier `u8`
+1:21 - 1:22             "="
+1:23 - 1:24             value: literal_expression
+1:23 - 1:24               integer_literal
+1:23 - 1:24                 integer: number_digits `1`
+1:24 - 1:25             ";"
+1:26 - 1:27         "}"
+
+==================
+A constant still needs an expression after the equals sign
+:error
+==================
+const X: u8 = ;
 ---
 
 
 
 ==================
-An associated constant definition requires a name
+An inactive external static still needs an expression after the equals sign
 :error
 ==================
-impl S { const _: u8 = 1; }
+unsafe extern "C" { #[cfg(false)] static X: u8 = ; }
 ---
 
 

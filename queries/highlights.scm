@@ -842,6 +842,9 @@
 (path_expr_segment
   "Self" @type.builtin)
 
+(simple_path
+  "Self" @type.builtin)
+
 (type_path_segment
   "Self" @type.builtin)
 
@@ -1297,3 +1300,7 @@
     "ty"
     "vis"
   ] @type)
+
+(macro_frag_spec
+  (raw_identifier
+    _ @type))

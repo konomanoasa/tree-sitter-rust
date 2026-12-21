@@ -90,6 +90,33 @@ m!{r#self}
 
 
 ==================
+A raw identifier prefix before a continuing character does not start a word
+:error
+==================
+m!{r#𝟎x}
+---
+
+
+
+==================
+An unterminated byte literal does not continue as a supplementary word
+:error
+==================
+m!{b'x𝒜}
+---
+
+
+
+==================
+A keyword touching a supplementary identifier character is not a keyword
+:error
+==================
+fn f() { for _ in𝒜 ..x {} }
+---
+
+
+
+==================
 Quoted strings own contiguous text, individual escapes and macro suffixes
 ==================
 m!{"" "字\n\\tail\"\t"型 b"\xFF" c"\u{10_FFFF}" r"\n"}

@@ -53,9 +53,9 @@ static bool emit(TSLexer *lexer, const bool *valid, int kind) {
 }
 
 static bool emit_marked(TSLexer *lexer, const bool *valid, int kind) {
-  if (!emit(lexer, valid, kind)) return false;
+  bool emitted = emit(lexer, valid, kind);
   if (lexer->lookahead > 127) advance(lexer);
-  return true;
+  return emitted;
 }
 
 static int marked(TSLexer *lexer, int kind) {
@@ -160,29 +160,49 @@ static unsigned xid_kind(int32_t c) {
   return 0;
 }
 
-static int split_word(TSLexer *lexer, bool initial) {
-  bool split = false;
-  while (xid_kind(lexer->lookahead) || high_surrogate(lexer->lookahead)) {
-    int32_t c = take_scalar(lexer);
-    unsigned kind = xid_kind(c);
-    if (!kind || (initial && kind != 2)) break;
-    initial = false;
-    split |= c > 0xffff;
-    if (split) lexer->mark_end(lexer);
-  }
-  return split ? SPLIT_WORD : -1;
-}
-
-static void read_word(TSLexer *lexer, char *buffer, size_t size, size_t used) {
-  while (xid_kind(lexer->lookahead) || high_surrogate(lexer->lookahead)) {
-    int32_t c = take_scalar(lexer);
-    if (!xid_kind(c)) break;
-    if (used < size - 1) buffer[used++] = c < 128 ? (char)c : '?';
-  }
-  buffer[used] = 0;
+// Consumes a surrogate pair split across UTF-16 input chunks to read it.
+static int32_t peek_scalar(TSLexer *lexer) {
+  return high_surrogate(lexer->lookahead) ? take_scalar(lexer)
+                                          : lexer->lookahead;
 }
 
 enum { WORD_SIZE = sizeof("abstract") + 1 };
+
+typedef struct {
+  char text[WORD_SIZE];
+  size_t length;
+  bool supplementary;
+} Word;
+
+static void add_character(Word *word, int32_t c) {
+  if (word->length < sizeof(word->text) - 1)
+    word->text[word->length++] = c < 128 ? (char)c : '?';
+  word->supplementary |= c > 0xffff;
+}
+
+// Classifying a surrogate pair split across UTF-16 input chunks consumes it,
+// so token ends are marked before reading a word.
+static bool word_start(TSLexer *lexer, Word *word) {
+  int32_t c = lexer->lookahead;
+  if (xid_kind(c) != 2 && !high_surrogate(c)) return false;
+  c = take_scalar(lexer);
+  if (xid_kind(c) != 2) return false;
+  add_character(word, c);
+  return true;
+}
+
+// Returns the lookahead after the word, or -1 when the character after the
+// word was consumed to classify it.
+static int32_t read_word(TSLexer *lexer, Word *word, bool mark) {
+  for (;;) {
+    int32_t c = lexer->lookahead;
+    if (!xid_kind(c) && !high_surrogate(c)) return c;
+    c = take_scalar(lexer);
+    if (!xid_kind(c)) return -1;
+    add_character(word, c);
+    if (mark) lexer->mark_end(lexer);
+  }
+}
 
 static bool listed(const char *word, const char *const *words) {
   while (*words && strcmp(word, *words)) ++words;
@@ -190,27 +210,26 @@ static bool listed(const char *word, const char *const *words) {
 }
 
 static bool take_word(TSLexer *lexer, const char *const *words) {
-  char word[WORD_SIZE];
-  read_word(lexer, word, sizeof(word), 0);
-  return listed(word, words);
+  Word word = {0};
+  read_word(lexer, &word, false);
+  return listed(word.text, words);
 }
 
-static bool simple_path_keyword(const char *word) {
+static bool visibility_keyword(const char *word) {
   static const char *const words[] = {"crate", "self", "super", NULL};
   return listed(word, words);
 }
 
-static int raw_name(TSLexer *lexer, bool lifetime) {
-  if (xid_kind(lexer->lookahead) != 2 && !high_surrogate(lexer->lookahead))
-    return -1;
-  int32_t first = take_scalar(lexer);
-  if (xid_kind(first) != 2) return -1;
-  char name[WORD_SIZE] = {first < 128 ? (char)first : '?'};
-  read_word(lexer, name, sizeof(name), 1);
-  if (simple_path_keyword(name) || !strcmp(name, "Self") || !strcmp(name, "_"))
-    return -1;
-  if (lifetime && lexer->lookahead == '\'') return -1;
-  return lifetime ? LIFETIME_TOKEN : RAW_IDENTIFIER;
+static bool path_keyword(const char *word) {
+  return visibility_keyword(word) || !strcmp(word, "Self");
+}
+
+// Sets *next as read_word does.
+static bool raw_name(TSLexer *lexer, int32_t *next) {
+  Word name = {0};
+  if (!word_start(lexer, &name)) return false;
+  *next = read_word(lexer, &name, false);
+  return !path_keyword(name.text) && strcmp(name.text, "_");
 }
 
 static int digit_value(int32_t c) {
@@ -339,7 +358,8 @@ static bool is_keyword(const char *name) {
   return false;
 }
 
-static int after_apostrophe(TSLexer *lexer) {
+// Sets *next as read_word does for a lifetime.
+static int after_apostrophe(TSLexer *lexer, int32_t *next) {
   int32_t first = lexer->lookahead;
   if (xid_kind(first) != 2 && !high_surrogate(first))
     return character_start(lexer, false);
@@ -347,12 +367,15 @@ static int after_apostrophe(TSLexer *lexer) {
   if (first < 0) return -1;
   if (take(lexer, '\'')) return CHAR_START;
   if (xid_kind(first) != 2) return -1;
-  if (first == 'r' && take(lexer, '#')) return raw_name(lexer, true);
-  char name[12] = {first < 128 ? (char)first : '?'};
-  read_word(lexer, name, sizeof(name), 1);
-  if (lexer->lookahead == '\'' || lexer->lookahead == '#') return -1;
-  if (!strcmp(name, "static") || !strcmp(name, "_")) return SPECIAL_LIFETIME;
-  return is_keyword(name) ? KEYWORD_LIFETIME : LIFETIME_TOKEN;
+  if (first == 'r' && take(lexer, '#'))
+    return raw_name(lexer, next) && *next != '\'' ? LIFETIME_TOKEN : -1;
+  Word name = {0};
+  add_character(&name, first);
+  *next = read_word(lexer, &name, false);
+  if (*next == '\'' || *next == '#') return -1;
+  if (!strcmp(name.text, "static") || !strcmp(name.text, "_"))
+    return SPECIAL_LIFETIME;
+  return is_keyword(name.text) ? KEYWORD_LIFETIME : LIFETIME_TOKEN;
 }
 
 static int raw_hash_count(TSLexer *lexer) {
@@ -399,7 +422,8 @@ static int raw_prefix(TSLexer *lexer, int start, bool mark_token) {
   if (!take(lexer, '"')) {
     if (hashes != 1 || start != RAW_STRING_START) return -1;
     if (mark_token) lexer->mark_end(lexer);
-    return raw_name(lexer, false);
+    int32_t next;
+    return raw_name(lexer, &next) ? RAW_IDENTIFIER : -1;
   }
   int content = start == RAW_BYTE_STRING_START ? RAW_BYTE_STRING_CONTENT
     : start == RAW_C_STRING_START              ? RAW_C_STRING_CONTENT
@@ -411,14 +435,22 @@ static int raw_prefix(TSLexer *lexer, int start, bool mark_token) {
 static bool starts_generic_parameters(TSLexer *lexer) {
   if (!skip_trivia(lexer) || !take(lexer, '<') || !skip_trivia(lexer))
     return false;
+  if (take(lexer, '\'')) {
+    int32_t next = -1;
+    after_apostrophe(lexer, &next);
+    return next < 0 || !skip_trivia(lexer) || lexer->lookahead != '+';
+  }
   int32_t c = lexer->lookahead;
-  if (xid_kind(c) != 2) return c == '>' || c == '\'' || c == '#';
-  char name[7];
-  read_word(lexer, name, sizeof(name), 0);
-  if (!strcmp(name, "const")) return true;
-  if (!strcmp(name, "r") && take(lexer, '#'))
-    read_word(lexer, name, sizeof(name), 0);
-  return skip_trivia(lexer) &&
+  Word word = {0};
+  if (!word_start(lexer, &word)) return c == '>' || c == '#';
+  int32_t next = read_word(lexer, &word, false);
+  if (!strcmp(word.text, "const")) return true;
+  if (!strcmp(word.text, "r") && next == '#') {
+    advance(lexer);
+    next = read_word(lexer, &word, false);
+  }
+  return next >= 0 &&
+    skip_trivia(lexer) &&
     (lexer->lookahead == '>' ||
       lexer->lookahead == ',' ||
       lexer->lookahead == '=' ||
@@ -429,40 +461,38 @@ static bool starts_generic_parameters(TSLexer *lexer) {
 static bool starts_visibility_restriction(TSLexer *lexer) {
   if (!skip_trivia(lexer) || !take(lexer, '(') || !skip_trivia(lexer))
     return false;
-  char word[7];
-  read_word(lexer, word, sizeof(word), 0);
-  return !strcmp(word, "in") ||
-    (simple_path_keyword(word) &&
+  Word word = {0};
+  int32_t next = read_word(lexer, &word, false);
+  return !strcmp(word.text, "in") ||
+    (next >= 0 &&
+      visibility_keyword(word.text) &&
       skip_trivia(lexer) &&
       lexer->lookahead == ')');
 }
 
-static bool skip_tree_atom(TSLexer *lexer, char *name) {
-  char word[WORD_SIZE] = "";
-  if (name) *name = 0;
+static int raw_start(const char *prefix) {
+  if (!strcmp(prefix, "r")) return RAW_STRING_START;
+  if (!strcmp(prefix, "br")) return RAW_BYTE_STRING_START;
+  return strcmp(prefix, "cr") ? -1 : RAW_C_STRING_START;
+}
+
+static bool skip_tree_atom(TSLexer *lexer) {
   if (take(lexer, '/'))
     return (lexer->lookahead != '/' && lexer->lookahead != '*') ||
       after_slash(lexer, false) >= 0;
   if (take(lexer, '"')) return string_start(lexer, STRING_START) >= 0;
   if (take(lexer, '\'')) {
-    int kind = after_apostrophe(lexer);
+    int32_t next;
+    int kind = after_apostrophe(lexer, &next);
     if (kind != CHAR_START) return kind >= 0;
-  } else if (xid_kind(lexer->lookahead)) {
-    read_word(lexer, word, sizeof(word), 0);
-    int token = RAW_IDENTIFIER;
-    if (lexer->lookahead == '"' || lexer->lookahead == '#') {
-      if (!strcmp(word, "r"))
-        token = raw_prefix(lexer, RAW_STRING_START, false);
-      else if (!strcmp(word, "br"))
-        token = raw_prefix(lexer, RAW_BYTE_STRING_START, false);
-      else if (!strcmp(word, "cr"))
-        token = raw_prefix(lexer, RAW_C_STRING_START, false);
-    }
-    if (token != RAW_IDENTIFIER) return token >= 0;
-    if (strcmp(word, "b") || !take(lexer, '\'')) {
-      if (name) memcpy(name, word, sizeof(word));
-      return true;
-    }
+  } else if (xid_kind(lexer->lookahead) || high_surrogate(lexer->lookahead)) {
+    Word word = {0};
+    int32_t next = read_word(lexer, &word, false);
+    int start = raw_start(word.text);
+    if (start >= 0 && (next == '"' || next == '#'))
+      return raw_prefix(lexer, start, false) >= 0;
+    if (next != '\'' || strcmp(word.text, "b")) return true;
+    advance(lexer);
     if (character_start(lexer, true) < 0) return false;
   } else {
     advance(lexer);
@@ -501,18 +531,20 @@ static int32_t closing_delimiter(int32_t open) {
   }
 }
 
+static bool path_segment(TSLexer *lexer) {
+  Word word = {0};
+  if (!word_start(lexer, &word) || read_word(lexer, &word, false) < 0)
+    return false;
+  if (strcmp(word.text, "r") || !take(lexer, '#'))
+    return !is_keyword(word.text) || path_keyword(word.text);
+  int32_t next;
+  return raw_name(lexer, &next) && next >= 0;
+}
+
 static bool macro_path_tail(TSLexer *lexer) {
-  char word[WORD_SIZE];
   for (;;) {
-    if (
-      !skip_trivia(lexer) ||
-      xid_kind(lexer->lookahead) != 2 ||
-      !skip_tree_atom(lexer, word) ||
-      !*word ||
-      (is_keyword(word) && !simple_path_keyword(word))
-    )
+    if (!skip_trivia(lexer) || !path_segment(lexer) || !skip_trivia(lexer))
       return false;
-    if (!skip_trivia(lexer)) return false;
     if (take(lexer, '!'))
       return skip_trivia(lexer) && closing_delimiter(lexer->lookahead);
     if (!take(lexer, ':') || !take(lexer, ':')) return false;
@@ -534,7 +566,7 @@ static int repetition_open(TSLexer *lexer) {
       if (!depth) return c == ')' ? REPETITION_OPEN : -1;
       --depth;
     } else {
-      if (!skip_tree_atom(lexer, NULL)) return REPETITION_OPEN;
+      if (!skip_tree_atom(lexer)) return REPETITION_OPEN;
       continue;
     }
     advance(lexer);
@@ -586,7 +618,7 @@ nested_tree_start(TSLexer *lexer, int start_token, bool inside_enclosing_tree) {
         return keep_enclosing ? ENCLOSING_TREE_START : -1;
       }
     } else {
-      if (!skip_tree_atom(lexer, NULL)) return start_token;
+      if (!skip_tree_atom(lexer)) return start_token;
       continue;
     }
     advance(lexer);
@@ -601,10 +633,6 @@ static bool digits(TSLexer *lexer, int base) {
     advance(lexer);
   }
   return any;
-}
-
-static bool integer_ends(const TSLexer *lexer) {
-  return lexer->lookahead == '.' || xid_kind(lexer->lookahead) == 2;
 }
 
 static int number(TSLexer *lexer, bool field_name) {
@@ -630,13 +658,17 @@ static int number(TSLexer *lexer, bool field_name) {
   if (digit_value(lexer->lookahead) < 10) return -1;
   if (field_name) {
     lexer->mark_end(lexer);
-    return xid_kind(lexer->lookahead) ? -1 : NUMERIC_FIELD_NAME;
+    return xid_kind(peek_scalar(lexer)) ? -1 : NUMERIC_FIELD_NAME;
   }
   if (take(lexer, '.')) {
-    if (integer_ends(lexer)) return kind;
+    if (digit_value(lexer->lookahead) > 9) {
+      int32_t c = peek_scalar(lexer);
+      if (c == '.' || xid_kind(c) == 2) return kind;
+      return base == 10 ? FLOAT_DIGITS : -1;
+    }
     if (base != 10) return -1;
     kind = FLOAT_DIGITS;
-    if (!digits(lexer, 10)) return kind;
+    digits(lexer, 10);
   }
   if (take(lexer, 'e') || take(lexer, 'E')) {
     if (base != 10) return -1;
@@ -651,13 +683,8 @@ static bool prefix_delimiter(int32_t c) {
   return c == '#' || c == '\'' || c == '"';
 }
 
-static bool else_word(TSLexer *lexer) {
-  return take(lexer, 'e') &&
-    take(lexer, 'l') &&
-    take(lexer, 's') &&
-    take(lexer, 'e') &&
-    !xid_kind(lexer->lookahead) &&
-    !prefix_delimiter(lexer->lookahead);
+static bool else_word(const Word *word, int32_t next) {
+  return !strcmp(word->text, "else") && !prefix_delimiter(next);
 }
 
 static uint8_t after_brace(TSLexer *lexer) {
@@ -665,19 +692,44 @@ static uint8_t after_brace(TSLexer *lexer) {
   int32_t c = lexer->lookahead;
   if (c == '?' || (take(lexer, '.') && lexer->lookahead != '.'))
     return BRACE_IN_VALUE;
-  return c == 'e' && else_word(lexer) ? BRACE_BEFORE_ELSE : BRACE_ENDS;
+  if (c != 'e') return BRACE_ENDS;
+  Word word = {0};
+  return else_word(&word, read_word(lexer, &word, false)) ? BRACE_BEFORE_ELSE
+                                                          : BRACE_ENDS;
 }
 
-static int byte_literal_or_break(TSLexer *lexer, bool check_break) {
+static int word_token(
+  const Scanner *state,
+  TSLexer *lexer,
+  const bool *valid,
+  Word *word
+) {
+  const bool recovering = valid[ERROR_SENTINEL];
   lexer->mark_end(lexer);
-  if (take(lexer, '"')) return string_start(lexer, BYTE_STRING_START);
-  if (take(lexer, '\'')) return character_start(lexer, true);
-  if (!take(lexer, 'r')) return -1;
-  if (!check_break || !take(lexer, 'e'))
-    return raw_prefix(lexer, RAW_BYTE_STRING_START, true);
-  if (!take(lexer, 'a') || !take(lexer, 'k')) return -1;
-  lexer->mark_end(lexer);
-  return before_block(lexer) ? BREAK_BEFORE_BODY : -1;
+  int32_t next = read_word(lexer, word, true);
+  int raw = raw_start(word->text);
+  if (raw >= 0 && (next == '"' || next == '#'))
+    return raw_prefix(lexer, raw, true);
+  if (next == '"' && (!strcmp(word->text, "b") || !strcmp(word->text, "c"))) {
+    advance(lexer);
+    return string_start(
+      lexer,
+      word->text[0] == 'b' ? BYTE_STRING_START : C_STRING_START
+    );
+  }
+  if (next == '\'' && !strcmp(word->text, "b")) {
+    advance(lexer);
+    return character_start(lexer, true);
+  }
+  if (!strcmp(word->text, "break") && valid[BREAK_BEFORE_BODY] && !recovering)
+    return next >= 0 && before_block(lexer) ? BREAK_BEFORE_BODY : -1;
+  if (
+    valid[LET_ELSE] &&
+    state->after_brace != BRACE_BEFORE_ELSE &&
+    else_word(word, next)
+  )
+    return LET_ELSE;
+  return word->supplementary && valid[SPLIT_WORD] ? SPLIT_WORD : -1;
 }
 
 static bool joins(int kind, int32_t c) {
@@ -765,20 +817,19 @@ static int quoted_part(Scanner *state, TSLexer *lexer, const bool *valid) {
   return PASS;
 }
 
-static int pattern_suffix(TSLexer *lexer, const bool *valid) {
+static int suffix_kind(const char *suffix, const bool *valid) {
   static const char *const integers[] =
     {"8", "16", "32", "64", "128", "size", NULL};
   static const char *const floats[] = {"16", "32", "64", "128", NULL};
-  char name[8];
-  read_word(lexer, name, sizeof(name), 0);
+  if (valid[LITERAL_SUFFIX]) return strcmp(suffix, "_") ? LITERAL_SUFFIX : -1;
   if (
     valid[INTEGER_SUFFIX] &&
-    (name[0] == 'u' || name[0] == 'i') &&
-    listed(name + 1, integers)
+    (suffix[0] == 'u' || suffix[0] == 'i') &&
+    listed(suffix + 1, integers)
   )
-    return marked(lexer, INTEGER_SUFFIX);
-  if (valid[FLOAT_SUFFIX] && name[0] == 'f' && listed(name + 1, floats))
-    return marked(lexer, FLOAT_SUFFIX);
+    return INTEGER_SUFFIX;
+  if (valid[FLOAT_SUFFIX] && suffix[0] == 'f' && listed(suffix + 1, floats))
+    return FLOAT_SUFFIX;
   return -1;
 }
 
@@ -798,15 +849,12 @@ static int literal_tail(TSLexer *lexer, const bool *valid) {
   if (valid[EXPONENT_MARKER] && (take(lexer, 'e') || take(lexer, 'E')))
     return marked(lexer, EXPONENT_MARKER);
   if (!valid[LITERAL_END]) return PASS;
-  if (xid_kind(c) != 2) return marked(lexer, LITERAL_END);
-  if (!valid[LITERAL_SUFFIX]) {
-    if (valid[INTEGER_SUFFIX] || valid[FLOAT_SUFFIX])
-      return pattern_suffix(lexer, valid);
-    return -1;
-  }
-  if (take(lexer, '_') && !xid_kind(lexer->lookahead)) return -1;
-  while (xid_kind(lexer->lookahead)) advance(lexer);
-  return marked(lexer, LITERAL_SUFFIX);
+  lexer->mark_end(lexer);
+  Word suffix = {0};
+  if (!word_start(lexer, &suffix)) return LITERAL_END;
+  lexer->mark_end(lexer);
+  read_word(lexer, &suffix, true);
+  return suffix_kind(suffix.text, valid);
 }
 
 static int macro_end(const Scanner *state, const bool *valid) {
@@ -826,7 +874,8 @@ static int path_separator(TSLexer *lexer, const bool *valid) {
     : -1;
 }
 
-static int path_end(TSLexer *lexer, const bool *valid, int end) {
+static int
+path_end(const Scanner *state, TSLexer *lexer, const bool *valid, int end) {
   while (whitespace(lexer->lookahead)) lexer->advance(lexer, true);
   bool commented = lexer->lookahead == '/';
   if (!skip_trivia(lexer)) return end;
@@ -842,6 +891,11 @@ static int path_end(TSLexer *lexer, const bool *valid, int end) {
       ? GENERIC_ARGS_START
       : end;
   if (take(lexer, '!')) return lexer->lookahead == '=' ? end : -1;
+  if (valid[RAW_IDENTIFIER] && high_surrogate(c)) {
+    Word word = {0};
+    if (!word_start(lexer, &word)) return end;
+    return commented ? -1 : word_token(state, lexer, valid, &word);
+  }
   if (valid[RAW_IDENTIFIER] && (c == '?' || xid_kind(c) == 2)) {
     if (c == 'w')
       return take_word(lexer, (const char *const[]){"where", NULL}) ? end : -1;
@@ -852,8 +906,12 @@ static int path_end(TSLexer *lexer, const bool *valid, int end) {
 
 static int jump_end(TSLexer *lexer) {
   bool trivia = skip_trivia(lexer);
-  if (trivia && take(lexer, '\''))
-    trivia = after_apostrophe(lexer) == LIFETIME_TOKEN && skip_trivia(lexer);
+  if (trivia && take(lexer, '\'')) {
+    int32_t next = -1;
+    trivia = after_apostrophe(lexer, &next) == LIFETIME_TOKEN &&
+      next >= 0 &&
+      skip_trivia(lexer);
+  }
   return trivia && opening_angle(lexer) ? JUMP_ANGLE_END : WORD_END;
 }
 
@@ -958,8 +1016,10 @@ static int lookahead_marker(Scanner *state, TSLexer *lexer, const bool *valid) {
   if (valid[SHEBANG_LINE])
     return take(lexer, '#') && take(lexer, '!') ? marked(lexer, SHEBANG_LINE)
                                                 : -1;
-  if (valid[TYPE_BOUND_END]) return path_end(lexer, valid, TYPE_BOUND_END);
-  if (valid[VALUE_PATH_END]) return path_end(lexer, valid, VALUE_PATH_END);
+  if (valid[TYPE_BOUND_END])
+    return path_end(state, lexer, valid, TYPE_BOUND_END);
+  if (valid[VALUE_PATH_END])
+    return path_end(state, lexer, valid, VALUE_PATH_END);
   if (valid[VALUE_RANGE_END_START])
     return range_end(lexer, valid, VALUE_RANGE_END_START);
   if (valid[RANGE_END_START]) return range_end(lexer, valid, RANGE_END_START);
@@ -970,7 +1030,11 @@ static int lookahead_marker(Scanner *state, TSLexer *lexer, const bool *valid) {
     valid[NON_GENERIC_HEAD]
   ) {
     state->after_brace = BRACE_ENDS;
-    return prefix_delimiter(lexer->lookahead) ? -1 : keyword_end(lexer, valid);
+    int32_t c = lexer->lookahead;
+    if (prefix_delimiter(c) || xid_kind(c)) return -1;
+    // keyword_end reads nothing before a high surrogate.
+    int kind = keyword_end(lexer, valid);
+    return high_surrogate(c) && xid_kind(take_scalar(lexer)) ? -1 : kind;
   }
   return PASS;
 }
@@ -993,18 +1057,20 @@ static int tuple_index(TSLexer *lexer) {
   if (!take(lexer, '0'))
     while (digit_value(lexer->lookahead) < 10) advance(lexer);
   lexer->mark_end(lexer);
-  return xid_kind(lexer->lookahead) ? -1 : TUPLE_INDEX;
+  return xid_kind(peek_scalar(lexer)) ? -1 : TUPLE_INDEX;
 }
 
 static int apostrophe(TSLexer *lexer, const bool *valid) {
   advance(lexer);
   lexer->mark_end(lexer);
-  int kind = after_apostrophe(lexer);
+  int32_t next = -1;
+  int kind = after_apostrophe(lexer, &next);
   if (kind < 0 && valid[ERROR_SENTINEL]) return CHAR_QUOTE;
   if (
     kind == LIFETIME_TOKEN &&
     valid[BREAK_LABEL_BEFORE_BODY] &&
     !valid[ERROR_SENTINEL] &&
+    next >= 0 &&
     before_block(lexer)
   )
     return BREAK_LABEL_BEFORE_BODY;
@@ -1043,12 +1109,6 @@ static int source_token(Scanner *state, TSLexer *lexer, const bool *valid) {
       lexer->mark_end(lexer);
       state->after_brace = after_brace(lexer);
       return RBRACE;
-    case 'e':
-      return valid[LET_ELSE] &&
-          state->after_brace != BRACE_BEFORE_ELSE &&
-          else_word(lexer)
-        ? marked(lexer, LET_ELSE)
-        : -1;
     case '\'':
       return apostrophe(lexer, valid);
     case '"':
@@ -1056,22 +1116,12 @@ static int source_token(Scanner *state, TSLexer *lexer, const bool *valid) {
       advance(lexer);
       lexer->mark_end(lexer);
       return string_start(lexer, STRING_START);
-    case 'r':
-      advance(lexer);
-      return raw_prefix(lexer, RAW_STRING_START, true);
-    case 'b':
-      advance(lexer);
-      return byte_literal_or_break(
-        lexer,
-        valid[BREAK_BEFORE_BODY] && !recovering
-      );
-    case 'c':
-      advance(lexer);
-      lexer->mark_end(lexer);
-      if (take(lexer, 'r')) return raw_prefix(lexer, RAW_C_STRING_START, true);
-      return take(lexer, '"') ? string_start(lexer, C_STRING_START) : -1;
     default:
-      if (digit_value(c) > 9) return -1;
+      if (digit_value(c) > 9) {
+        Word word = {0};
+        return word_start(lexer, &word) ? word_token(state, lexer, valid, &word)
+                                        : -1;
+      }
       if (valid[INTEGER_DIGITS]) return number(lexer, false);
       return valid[TUPLE_INDEX] ? tuple_index(lexer)
                                 : number(lexer, valid[NUMERIC_FIELD_NAME]);
@@ -1151,15 +1201,7 @@ bool tree_sitter_rust_external_scanner_scan(
   while (whitespace(lexer->lookahead)) lexer->advance(lexer, true);
   if (!recovering) kind = syntax_token(lexer, valid);
   if (kind != PASS) return emit_marked(lexer, valid, kind);
-  int32_t first = lexer->lookahead;
   kind = source_token(state, lexer, valid);
-  if (
-    kind < 0 &&
-    !recovering &&
-    valid[SPLIT_WORD] &&
-    (xid_kind(first) == 2 || high_surrogate(first))
-  )
-    kind = split_word(lexer, high_surrogate(first));
   if (!emit_marked(lexer, valid, kind)) return false;
   switch (kind) {
     case LINE_COMMENT:

@@ -16,7 +16,15 @@ const pound = ($) => alias($._pound, "#");
 const greaterThan = ($) => alias($._greater_than, ">");
 const oneBound = ($, word) =>
   prec.right(
-    seq(keyword($, word), optional(seq($.trait_bound, $._type_bound_end))),
+    seq(
+      keyword($, word),
+      optional(
+        seq(
+          choice($.trait_bound, alias($.single_non_trait_bound, $.bounds)),
+          $._type_bound_end,
+        ),
+      ),
+    ),
   );
 const equals = ($) => alias($._equals, "=");
 const rangeOperator = ($) => choice(rangeDots($), "..=");
@@ -43,7 +51,7 @@ const qualifiedPath = ($, name) =>
   seq($.qualified_path_type, repeat1(seq("::", pathSegment($, name))));
 const pathName = ($) =>
   choice($._identifier, keyword($, "self", "Self", "super", "crate"));
-const simplePathKeyword = ($) => keyword($, "crate", "self", "super");
+const visibilityKeyword = ($) => keyword($, "crate", "self", "super");
 const pathCall = ($, args) => seq(field("function", $.path_expression), args);
 const structWithFields = ($, members, path = $.path_in_expression) =>
   seq(field("path", path), members);
@@ -157,8 +165,6 @@ function invocation($, path, form) {
   );
 }
 
-const genericSegment = ($) =>
-  choice($._simple_path_segment, keyword($, "Self"));
 const typeBindings = ($) => commaList($.associated_type_binding);
 const pathSegmentArguments = ($, args = $._path_generic_args) =>
   seq("::", choice(args, $.type_path_fn));
@@ -202,21 +208,21 @@ const compoundOperator = ($) =>
 // The unreachable sentinel keeps these operators out of let operands.
 const letOperand = ($, context, wrap = (operand) => operand) =>
   choice(
-    wrap($[`_${context}_let_operand`]),
+    seq(optional($._misplaced_underscore), wrap($[`_${context}_let_operand`])),
     prec(
       20,
       seq(
-        wrap($[`_${context}_comparable`]),
+        wrap($[`_${context}_let_unassigned`]),
         choice(equals($), compoundOperator($), "||"),
         $._error_sentinel,
       ),
     ),
   );
-const letChain = ($, context, binding) =>
+const letChain = ($, context, condition) =>
   seq(
     repeat(seq($[`_${context}_chain_operand`], "&&")),
-    binding,
-    repeat(seq("&&", choice(binding, letOperand($, context)))),
+    condition,
+    repeat(seq("&&", choice(condition, letOperand($, context)))),
   );
 const letCondition = ($, context) =>
   seq(
@@ -227,15 +233,10 @@ const letCondition = ($, context) =>
     letOperand($, context, (operand) => field("value", operand)),
   );
 
+const typeAnnotation = ($) => seq(colon($), field("type", $._type));
 const constantDeclaration = ($, name) =>
-  seq(
-    keyword($, "const"),
-    field("name", name),
-    colon($),
-    field("type", $._type),
-  );
+  seq(keyword($, "const"), field("name", name), typeAnnotation($));
 const initializer = ($) => seq(equals($), field("value", $._expression));
-const constantDefinition = ($, head) => seq(head, initializer($), ";");
 
 const itemBody = ($, item) =>
   seq("{", repeat($.inner_attribute), repeat(item), $._close_brace);
@@ -244,8 +245,6 @@ const implHead = ($) =>
     seq(keyword($, "impl"), $.generic_params),
     seq("impl", $._non_generic_head),
   );
-const implBody = ($, body) => seq(optional($.where_clause), body);
-
 const itemInvocation = ($) => alias($.item_invocation, $.macro_invocation_semi);
 const rustItem = ($, ...invocations) =>
   seq(
@@ -256,10 +255,10 @@ const rustItem = ($, ...invocations) =>
       seq(optional($.visibility), $._declaration),
     ),
   );
-const associatedItem = ($, member) =>
+const memberItem = ($, ...members) =>
   seq(
     repeat($.outer_attribute),
-    choice(itemInvocation($), seq(optional($.visibility), member)),
+    choice(itemInvocation($), seq(optional($.visibility), choice(...members))),
   );
 
 const closure = ($, body) => prec.right(seq($._closure_head, body));
@@ -304,7 +303,6 @@ function operators(context) {
     );
   const endedRight = (side) => ($) =>
     choice(rangeForm(`${side}_ended_operand_range`)($), $[`_${side}_ended`]);
-  const rightBoolean = ($) => choice($[`_${inner}_boolean`], prefixRange($));
   const blocks = ($) => (statement ? [] : [$._expression_with_block]);
   function form(name, body, qualifier = "") {
     const key = `${context}_${qualifier}${name}`;
@@ -453,8 +451,9 @@ function operators(context) {
           ),
         ),
       ];
+  const comparisonOperand = ($) => choice(strong($), completedLogic($));
   const arithmeticOperand = ($) =>
-    choice(strong($), completedComparison.endless($));
+    choice(comparisonOperand($), completedComparison.endless($));
   const cast = form("type_cast_expression", ($) =>
     prec.right(
       12,
@@ -534,7 +533,7 @@ function operators(context) {
     );
 
   const comparison = ($, right) =>
-    prec.left(5, binary($, strong, comparisonOperator($), right));
+    prec.left(5, binary($, comparisonOperand, comparisonOperator($), right));
   if (!statement) rules[`_${context}_compared`] = ($) => prec(20, strong($));
   const compare = withOpenRight("comparison_expression", comparison, ($) =>
     choice($[`_${inner}_strong`], $[`_${inner}_ended`]),
@@ -560,19 +559,40 @@ function operators(context) {
     );
   rules[`_${context}_open_comparable`] = ($) =>
     choice($[`_${context}_open_strong`], compare.open($));
+  const lazy = ($, right) =>
+    choice(
+      prec.left(4, binary($, boolean, "&&", right)),
+      prec.left(3, binary($, boolean, "||", right)),
+    );
   const logic = withOpenRight(
     "lazy_boolean_expression",
-    ($, right) =>
+    lazy,
+    ($) =>
       choice(
-        prec.left(4, binary($, boolean, "&&", right)),
-        prec.left(3, binary($, boolean, "||", right)),
+        $[`_${inner}_boolean`],
+        rangeForm(`_${inner}_ended_range_tail`)($),
       ),
-    rightBoolean,
     openRight("boolean"),
   );
-  rules[`_${context}_boolean`] = ($) => choice(comparable($), logic.closed($));
-  if (!macroStart) rules[`_${context}_unassigned`] = ($) => prec(1, boolean($));
+  const completedLogic = form(
+    "lazy_boolean_expression",
+    ($) => lazy($, rangeForm(`_${inner}_endless_range_tail`)),
+    "endless_",
+  );
+  rules[`_${context}_boolean`] = ($) =>
+    choice(comparable($), logic.closed($), completedLogic($));
+  const unassigned = (operand) => ($) =>
+    prec(
+      1,
+      choice(
+        operand($),
+        $._destructuring,
+        ...(restricted ? [] : [alias($.assignee_struct, $.struct_expression)]),
+      ),
+    );
+  if (!macroStart) rules[`_${context}_unassigned`] = unassigned(boolean);
   if (!statement) {
+    rules[`_${context}_let_unassigned`] = unassigned(comparable);
     const chainOperand = (operand) => ($) =>
       choice(
         operand($),
@@ -839,7 +859,7 @@ const binding = ($, pattern) =>
       ),
     ),
   );
-const ranges = ($) =>
+const rangePatterns = ($) =>
   choice(
     $.range_pattern,
     alias($.open_range_pattern, $.range_pattern),
@@ -855,8 +875,12 @@ function lifetime($, start) {
   );
 }
 
+const basicPlane = (ranges) =>
+  ranges
+    .filter(([first]) => first <= 0xffff)
+    .map(([first, last]) => [first, Math.min(last, 0xffff)]);
 const wordPattern = new RegExp(
-  `${characterClass(identifierStart)}${characterClass(identifierContinue)}*`,
+  `${characterClass(basicPlane(identifierStart))}${characterClass(basicPlane(identifierContinue))}*`,
   "u",
 );
 
@@ -877,24 +901,6 @@ function integerLiteral($, decimalEnd, basedEnd = decimalEnd) {
   return choice(
     seq($._decimal_integer, decimalEnd),
     seq($._based_integer, basedEnd),
-  );
-}
-
-function floatBody($) {
-  return seq(
-    digitRun($, "integer", $._float_digits),
-    choice(
-      seq(
-        $.decimal_point,
-        optional(
-          seq(
-            digitRun($, "fraction", $._decimal_digits),
-            optional($._exponent),
-          ),
-        ),
-      ),
-      $._exponent,
-    ),
   );
 }
 
@@ -1028,11 +1034,9 @@ export default grammar({
     [$._identifier, $.macro_rules_definition],
     [$.simple_path],
     [$.type_path],
-    [$._type_path_segment],
     [$.type_path, $._type_path_segment],
     [$.qualified_type_path],
     [$._type_path_segment, $.qualified_type_path],
-    [$.path_expr_segment],
     [$.path_in_expression, $.path_expr_segment],
     [$.path_in_expression, $.path_expr_segment, $.parameter_path],
     [$.path_expr_segment, $.qualified_path_in_expression],
@@ -1150,7 +1154,7 @@ export default grammar({
     },
 
     simple_path: ($) => pathOf($._simple_path_segment),
-    _simple_path_segment: ($) => choice($._identifier, simplePathKeyword($)),
+    _simple_path_segment: pathName,
 
     delim_token_tree: ($) => choice($._paren_or_bracket_tree, $._brace_tree),
     _paren_or_bracket_tree: ($) =>
@@ -1216,7 +1220,22 @@ export default grammar({
       ),
     _based_digits: ($) => digitRun($, "integer", null),
     integer_literal: ($) => integerLiteral($, literalEnd($)),
-    _float_body: ($) => floatBody($),
+    _float_body: ($) =>
+      seq(
+        digitRun($, "integer", $._float_digits),
+        choice(
+          seq(
+            $.decimal_point,
+            optional(
+              seq(
+                digitRun($, "fraction", $._decimal_digits),
+                optional($._exponent),
+              ),
+            ),
+          ),
+          $._exponent,
+        ),
+      ),
     float_literal: ($) => seq($._float_body, literalEnd($)),
     decimal_point: () => token.immediate("."),
     _exponent: ($) =>
@@ -1294,14 +1313,14 @@ export default grammar({
       seq(
         "(",
         choice(
-          simplePathKeyword($),
+          visibilityKeyword($),
           seq(keyword($, "in"), alias($.visibility_path, $.simple_path)),
         ),
         ")",
       ),
     visibility_path: ($) =>
       seq(
-        choice(simplePathKeyword($), seq("::", $._simple_path_segment)),
+        choice(visibilityKeyword($), seq("::", $._simple_path_segment)),
         repeat(seq("::", $._simple_path_segment)),
       ),
     module: ($) =>
@@ -1349,8 +1368,7 @@ export default grammar({
         repeat($.outer_attribute),
         optional($.visibility),
         field("name", $._identifier),
-        colon($),
-        field("type", $._type),
+        typeAnnotation($),
       ),
     tuple_fields: ($) => seq("(", commaList($.tuple_field), ")"),
     tuple_field: ($) =>
@@ -1385,23 +1403,25 @@ export default grammar({
         $.struct_fields,
       ),
     type_alias: ($) =>
+      seq($._type_alias_head, optional(colon($)), $._type_definition, ";"),
+    _type_definition: ($) =>
       seq(
-        $._type_alias_head,
-        optional(colon($)),
         optional($.where_clause),
         equals($),
         field("type", $._type),
         optional($.where_clause),
-        ";",
       ),
-    associated_type_declaration: ($) =>
+    associated_type: ($) =>
       seq(
         $._type_alias_head,
         optional(colonBounds($)),
         optional(
-          seq(
-            optional(alias($.empty_where_clause, $.where_clause)),
-            $.where_clause,
+          choice(
+            $._type_definition,
+            seq(
+              optional(alias($.empty_where_clause, $.where_clause)),
+              $.where_clause,
+            ),
           ),
         ),
         ";",
@@ -1460,6 +1480,7 @@ export default grammar({
     lifetime_bounds: ($) => separated1("+", $._lifetime),
     bounds: ($) => separated1("+", $._bound),
     _bound: ($) => choice($._lifetime, $.trait_bound, $.use_bound),
+    single_non_trait_bound: ($) => choice($._lifetime, $.use_bound),
     _grouped_bound: ($) => seq("(", $._trait_bound, ")"),
     trait_bound: ($) => choice($._trait_bound, $._grouped_bound),
     _trait_path: ($) => $.type_path,
@@ -1498,13 +1519,10 @@ export default grammar({
     type_path: ($) => pathOf(pathSegment($, $.type_path_segment)),
     type_path_segment: ($) => $._type_path_segment,
     _type_path_segment: ($) =>
-      choice(
-        keyword($, "Self"),
-        seq(
-          genericSegment($),
-          optional("::"),
-          choice($._path_generic_args, $.type_path_fn),
-        ),
+      seq(
+        $._simple_path_segment,
+        optional("::"),
+        choice($._path_generic_args, $.type_path_fn),
       ),
     _function_type_result: ($) => seq("->", $._type_no_bounds),
     type_path_fn: ($) =>
@@ -1689,27 +1707,24 @@ export default grammar({
     receiver_head: ($) => choice($._receiver_name, $._borrowed_receiver),
     self_param: ($) =>
       choice(
-        seq($._receiver_name, optional(seq(colon($), field("type", $._type)))),
+        seq($._receiver_name, optional(typeAnnotation($))),
         seq($._borrowed_receiver, optional(colon($))),
       ),
     constant_item: ($) =>
-      constantDefinition(
-        $,
-        constantDeclaration($, choice($._identifier, keyword($, "_"))),
-      ),
-    _const_declaration: ($) => constantDeclaration($, $._identifier),
-    static_item: ($) =>
-      constantDefinition(
-        $,
-        seq(optional(itemSafety($)), $._static_declaration),
-      ),
-    _static_declaration: ($) =>
       seq(
+        constantDeclaration($, choice($._identifier, keyword($, "_"))),
+        optional(initializer($)),
+        ";",
+      ),
+    static_item: ($) =>
+      seq(
+        optional(itemSafety($)),
         keyword($, "static"),
         optional(keyword($, "mut")),
         field("name", $._identifier),
-        colon($),
-        field("type", $._type),
+        typeAnnotation($),
+        optional(initializer($)),
+        ";",
       ),
     trait_item: ($) =>
       seq(
@@ -1718,11 +1733,10 @@ export default grammar({
         field("name", $._identifier),
         optional($.generic_params),
         optional(colonBounds($)),
-        optional($.where_clause),
-        $._trait_body,
+        $._associated_body,
       ),
     inherent_impl: ($) =>
-      seq(implHead($), field("type", $._type), implBody($, $._inherent_body)),
+      seq(implHead($), field("type", $._type), $._associated_body),
     trait_impl: ($) =>
       seq(
         optional(keyword($, "unsafe")),
@@ -1731,46 +1745,25 @@ export default grammar({
         field("trait", $._trait_path),
         keyword($, "for"),
         field("type", $._type),
-        implBody($, $._trait_impl_body),
+        $._associated_body,
       ),
     associated_item: ($) =>
-      associatedItem(
+      memberItem(
         $,
-        choice(
-          $.function,
-          alias($.trait_constant, $.constant_item),
-          alias($.associated_type_declaration, $.type_alias),
-        ),
+        $.function,
+        $.constant_item,
+        alias($.associated_type, $.type_alias),
       ),
     _module_body: ($) => itemBody($, $.item),
-    _trait_body: ($) => itemBody($, $.associated_item),
+    _associated_body: ($) =>
+      seq(optional($.where_clause), itemBody($, $.associated_item)),
     _extern_body: ($) => itemBody($, $.external_item),
-    _inherent_body: ($) =>
-      itemBody($, alias($.inherent_item, $.associated_item)),
-    _trait_impl_body: ($) =>
-      itemBody($, alias($.trait_impl_item, $.associated_item)),
-    inherent_item: ($) => associatedItem($, $._impl_member),
-    trait_impl_item: ($) =>
-      associatedItem($, choice($._impl_member, $.type_alias)),
-    _impl_member: ($) =>
-      choice($.function, alias($.impl_constant, $.constant_item)),
-    impl_constant: ($) => constantDefinition($, $._const_declaration),
-    trait_constant: ($) =>
-      seq($._const_declaration, optional(initializer($)), ";"),
     extern_block: ($) =>
       seq(optional(keyword($, "unsafe")), $._extern_qualifier, $._extern_body),
     external_item: ($) =>
-      associatedItem(
-        $,
-        choice(
-          alias($.extern_function, $.function),
-          alias($.extern_static, $.static_item),
-        ),
-      ),
+      memberItem($, alias($.extern_function, $.function), $.static_item),
     extern_function: ($) =>
       functionItem($, alias($.external_parameters, $.function_parameters)),
-    extern_static: ($) =>
-      seq(optional(itemSafety($)), $._static_declaration, ";"),
     macro_rules_definition: ($) =>
       seq(
         keyword($, "macro_rules"),
@@ -1804,7 +1797,16 @@ export default grammar({
         colon($),
         field("fragment", $.macro_frag_spec),
       ),
-    macro_frag_spec: ($) => keyword($, ...fragments),
+    macro_frag_spec: ($) =>
+      choice(
+        keyword($, ...fragments),
+        alias($.raw_fragment_spec, $.raw_identifier),
+      ),
+    raw_fragment_spec: ($) =>
+      seq(
+        alias($._raw_identifier_prefix, "r#"),
+        keyword($, ...fragments.map((name) => alias(name, $.identifier_text))),
+      ),
     matcher_repetition: ($) => repetition($, $._macro_matches),
     macro_transcriber: ($) => delimited($, transcriberContents($)),
     _transcriber_token: ($) =>
@@ -1879,10 +1881,7 @@ export default grammar({
     path_expression: ($) => $._expression_path,
     path_in_expression: ($) => pathOf(pathSegment($, $.path_expr_segment)),
     path_expr_segment: ($) =>
-      choice(
-        keyword($, "Self"),
-        seq(genericSegment($), pathSegmentArguments($)),
-      ),
+      seq($._simple_path_segment, pathSegmentArguments($)),
     method_segment: ($) => {
       const args = seq(
         $._generic_args_start,
@@ -1933,15 +1932,16 @@ export default grammar({
         $._close_brace,
       ),
     _struct_field_commas: ($) => repeat1(seq($.struct_expr_field, ",")),
-    struct_base: ($) => seq(rangeDots($), $._expression),
+    struct_base: ($) => seq(rangeDots($), optional($._expression)),
     struct_expr_field: ($) =>
       seq(
         repeat($.outer_attribute),
         choice(field("name", $._identifier), namedFieldValue($, $._expression)),
       ),
     _non_struct_assignee: ($) =>
+      choice($.underscore_expression, $._destructuring),
+    _destructuring: ($) =>
       choice(
-        $.underscore_expression,
         alias($.assignee_group, $.grouped_expression),
         alias($.assignee_tuple, $.tuple_expression),
         alias($.assignee_array, $.array_expression),
@@ -1994,18 +1994,14 @@ export default grammar({
       return seq(
         "{",
         optional($._struct_field_commas),
-        choice(
-          alias($.assignee_rest, $.struct_base),
-          commaListWithTail(
-            choice($.struct_expr_field, assignee),
-            choice($.struct_base, alias($.assignee_rest, $.struct_base)),
-            assignee,
-          ),
+        commaListWithTail(
+          choice($.struct_expr_field, assignee),
+          $.struct_base,
+          assignee,
         ),
         $._close_brace,
       );
     },
-    assignee_rest: rangeDots,
     assignee_field: ($) =>
       seq(repeat($.outer_attribute), namedFieldValue($, $._nested_assignee)),
     underscore_expression: ($) => keyword($, "_"),
@@ -2040,7 +2036,7 @@ export default grammar({
         $,
         seq(
           "->",
-          field("return_type", $._type_no_bounds),
+          field("return_type", $._type),
           field("body", $.block_expression),
         ),
       ),
@@ -2051,7 +2047,7 @@ export default grammar({
       seq(
         repeat($.outer_attribute),
         field("pattern", $._pattern_no_alt),
-        optional(seq(colon($), field("type", $._type))),
+        optional(typeAnnotation($)),
       ),
     attributed_block: ($) =>
       seq(
@@ -2107,7 +2103,7 @@ export default grammar({
         repeat($.outer_attribute),
         keyword($, "let"),
         field("pattern", $._pattern_no_alt),
-        optional(seq(colon($), field("type", $._type))),
+        optional(typeAnnotation($)),
         optional(
           seq(
             equals($),
@@ -2129,6 +2125,7 @@ export default grammar({
                     alias(
                       choice(
                         $.value_lazy_boolean_expression,
+                        $.value_endless_lazy_boolean_expression,
                         $.value_open_lazy_boolean_expression,
                       ),
                       $.lazy_boolean_expression,
@@ -2246,11 +2243,11 @@ export default grammar({
       ),
     pattern: ($) => alternatives($._pattern_no_alt),
     _pattern_no_alt: ($) =>
-      choice($._non_path_pattern, $.path_pattern, ranges($)),
+      choice($._non_path_pattern, $.path_pattern, rangePatterns($)),
     _parameter_pattern: ($) =>
       choice(
         $._non_path_pattern,
-        ranges($),
+        rangePatterns($),
         alias($.parameter_path_pattern, $.path_pattern),
       ),
     _non_path_pattern: ($) =>
@@ -2306,7 +2303,7 @@ export default grammar({
           alias($.lone_parameter_path_keyword, $.path_expr_segment),
         ),
       ),
-    lone_parameter_path_keyword: ($) => keyword($, "super", "crate"),
+    lone_parameter_path_keyword: ($) => keyword($, "Self", "super", "crate"),
     reference_pattern: ($) =>
       seq(
         choice("&", "&&"),
@@ -2393,11 +2390,7 @@ export default grammar({
             colon($),
             field("pattern", $.pattern),
           ),
-          seq(
-            optional(keyword($, "ref")),
-            optional(keyword($, "mut")),
-            field("name", $._identifier),
-          ),
+          seq(optional(bindingMode($)), field("name", $._identifier)),
         ),
       ),
     range_pattern: ($) =>

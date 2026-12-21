@@ -160,28 +160,87 @@ type A = T<u8, 'a>;
 
 
 ==================
-A trait declares associated type bounds without a default definition
-:error
+Traits and implementations preserve associated type declarations, bounds and definitions
 ==================
 trait T { type A = (); }
----
-
-
-
-==================
-An impl defines its associated type without result bounds
-:error
-==================
-impl T for S { type A: Copy = (); }
----
-
-
-
-==================
-An inherent implementation cannot define an associated type
-:error
-==================
+impl T for S { type A: Copy = (); type B; }
 impl S { type A = (); }
+---
+
+(crate
+  (item
+    (trait_item
+      name: (identifier)
+      (associated_item
+        (type_alias
+          name: (identifier)
+          type: (tuple_type)))))
+  (item
+    (trait_impl
+      trait: (type_path
+        (type_path_segment
+          (identifier)))
+      type: (type_path
+        (type_path_segment
+          (identifier)))
+      (associated_item
+        (type_alias
+          name: (identifier)
+          (bounds
+            (trait_bound
+              (type_path
+                (type_path_segment
+                  (identifier)))))
+          type: (tuple_type)))
+      (associated_item
+        (type_alias
+          name: (identifier)))))
+  (item
+    (inherent_impl
+      type: (type_path
+        (type_path_segment
+          (identifier)))
+      (associated_item
+        (type_alias
+          name: (identifier)
+          type: (tuple_type))))))
+
+==================
+An associated type needs a type after the equals sign even in a disabled implementation
+:error
+==================
+#[cfg(false)] impl S { type A = ; }
+---
+
+
+
+==================
+A reference target can have a single lifetime or use bound
+==================
+type T = (&dyn 'a, &impl use<A>);
+---
+
+(crate
+  (item
+    (type_alias
+      name: (identifier)
+      type: (tuple_type
+        (reference_type
+          type: (trait_object_type
+            (bounds
+              (lifetime_token
+                (identifier_text)))))
+        (reference_type
+          type: (impl_trait_type
+            (bounds
+              (use_bound
+                (identifier)))))))))
+
+==================
+A reference target with a lifetime and a trait bound needs parentheses
+:error
+==================
+type T = &dyn 'a + A;
 ---
 
 
@@ -242,6 +301,26 @@ fn f() -> impl {}
       (function_parameters)
       return_type: (impl_trait_type)
       body: (block_expression))))
+
+==================
+Fn keeps self as a type path after another argument
+==================
+type F = Fn(u8, self);
+---
+
+(crate
+  (item
+    (type_alias
+      name: (identifier)
+      type: (type_path
+        (type_path_segment
+          (identifier)
+          (type_path_fn
+            (type_path
+              (type_path_segment
+                (identifier)))
+            (type_path
+              (type_path_segment))))))))
 
 ==================
 A function pointer distinguishes its first receiver from a borrowed type path

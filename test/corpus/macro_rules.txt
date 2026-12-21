@@ -99,6 +99,39 @@ macro_rules! inc { ($x:expr) => { $x + 1 } }
             integer: (number_digits)))))))
 
 ==================
+A raw fragment specifier is a raw identifier inside the fragment
+==================
+macro_rules! m { ($x:r#tt $y:r#expr_2021) => {} }
+---
+
+(crate
+  (item
+    (macro_rules_definition
+      name: (identifier)
+      (macro_rule
+        matcher: (macro_matcher
+          (macro_binding
+            name: (identifier)
+            fragment: (macro_frag_spec
+              (raw_identifier
+                (identifier_text))))
+          (macro_binding
+            name: (identifier)
+            fragment: (macro_frag_spec
+              (raw_identifier
+                (identifier_text)))))
+        transcriber: (macro_transcriber)))))
+
+==================
+A raw fragment specifier must name a fragment
+:error
+==================
+macro_rules! m { ($x:r#ttx) => {} }
+---
+
+
+
+==================
 A repetition owns its separator and a nested transcriber owns its metavariable
 :cst
 ==================

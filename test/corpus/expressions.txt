@@ -272,6 +272,32 @@ fn f() { 'a: while let _ = break 'a /* gap */ {} }
             (block_expression)))))))
 
 ==================
+A break before a comment and a supplementary identifier keeps its value in a condition
+==================
+fn f() { while break /* c */ 𝒜() {} }
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (expression_statement
+          (loop_expression
+            condition: (conditions
+              (break_expression
+                (block_comment
+                  (comment_text))
+                value: (call_expression
+                  function: (path_expression
+                    (path_in_expression
+                      (path_expr_segment
+                        (identifier))))
+                  (call_arguments))))
+            (block_expression)))))))
+
+==================
 A closure in a condition leaves the brace to the if expression
 ==================
 fn f(){if || S {} {}}
@@ -348,6 +374,80 @@ fn f(){m!{} /* gap */ -1}
           value: (literal_expression
             (integer_literal
               integer: (number_digits))))))))
+
+==================
+Closure return types own the entire list of bounds before the body
+==================
+fn f() { || -> 'a + A {}; || -> A + B {} }
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (expression_statement
+          (closure_expression
+            return_type: (trait_object_type
+              (bounds
+                (lifetime_token
+                  (identifier_text))
+                (trait_bound
+                  (type_path
+                    (type_path_segment
+                      (identifier))))))
+            body: (block_expression)))
+        value: (closure_expression
+          return_type: (trait_object_type
+            (bounds
+              (trait_bound
+                (type_path
+                  (type_path_segment
+                    (identifier))))
+              (trait_bound
+                (type_path
+                  (type_path_segment
+                    (identifier))))))
+          body: (block_expression))))))
+
+==================
+A lone lifetime cannot supply the return type of a closure
+:error
+==================
+fn f() { || -> 'a {} }
+---
+
+
+
+==================
+A trailing struct base without an expression belongs to the value
+==================
+fn f() { S { a, .. } }
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        value: (struct_expression
+          path: (path_in_expression
+            (path_expr_segment
+              (identifier)))
+          (struct_expr_field
+            name: (identifier))
+          (struct_base))))))
+
+==================
+A trailing struct base cannot be followed by a comma
+:error
+==================
+fn f() { S { a, .., } }
+---
+
+
 
 ==================
 A full range consumes the start of a following let condition
@@ -1179,6 +1279,81 @@ fn f(){let _ = x as impl T + Send;}
 
 
 ==================
+Comparison and shift follow an unbounded trait object or impl trait cast
+==================
+fn f(){x as dyn < y; x as impl << y;}
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (expression_statement
+          (comparison_expression
+            left: (type_cast_expression
+              value: (path_expression
+                (path_in_expression
+                  (path_expr_segment
+                    (identifier))))
+              type: (trait_object_type))
+            right: (path_expression
+              (path_in_expression
+                (path_expr_segment
+                  (identifier))))))
+        (expression_statement
+          (arithmetic_or_logical_expression
+            left: (type_cast_expression
+              value: (path_expression
+                (path_in_expression
+                  (path_expr_segment
+                    (identifier))))
+              type: (impl_trait_type))
+            right: (path_expression
+              (path_in_expression
+                (path_expr_segment
+                  (identifier))))))))))
+
+==================
+A let alternative follows a cast to dyn or impl without a bound
+==================
+fn f(){
+    let x = y as dyn else { return };
+    let x = y as impl else { return };
+}
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (let_statement
+          pattern: (identifier_pattern
+            name: (identifier))
+          value: (type_cast_expression
+            value: (path_expression
+              (path_in_expression
+                (path_expr_segment
+                  (identifier))))
+            type: (trait_object_type))
+          alternative: (block_expression
+            value: (return_expression)))
+        (let_statement
+          pattern: (identifier_pattern
+            name: (identifier))
+          value: (type_cast_expression
+            value: (path_expression
+              (path_in_expression
+                (path_expr_segment
+                  (identifier))))
+            type: (impl_trait_type))
+          alternative: (block_expression
+            value: (return_expression)))))))
+
+==================
 A cast takes an unlabeled continue as its value
 ==================
 fn f(){loop { let _ = continue as u8; }}
@@ -1361,6 +1536,15 @@ fn f(){if let _ = a = .. {}}
 
 
 ==================
+A let condition cannot take a discard assignment ending in a range
+:error
+==================
+fn f(){if let a = _ = b.. {}}
+---
+
+
+
+==================
 A compound assignment of a range can be the left operand of a comparison
 ==================
 fn f(){x += .. == ();}
@@ -1534,6 +1718,15 @@ fn f(){a..b = ..;}
 
 
 ==================
+A range endpoint cannot take a destructuring assignment ending in a range
+:error
+==================
+fn f(){a..(_, b) = c..}
+---
+
+
+
+==================
 Return and break own assignments to a discard target
 ==================
 fn f(){loop {break _ = y;} return _ = x;}
@@ -1577,7 +1770,7 @@ fn f(){a..{} - 1;}
 ==================
 A borrowed range at the start of a statement ends at its block
 ==================
-fn f(){&..{} == &..();}
+fn f(){&..{} / a; &..{} == &..();}
 ---
 
 (crate
@@ -1586,6 +1779,15 @@ fn f(){&..{} == &..();}
       name: (identifier)
       (function_parameters)
       body: (block_expression
+        (expression_statement
+          (arithmetic_or_logical_expression
+            left: (borrow_expression
+              value: (range_expression
+                end: (block_expression)))
+            right: (path_expression
+              (path_in_expression
+                (path_expr_segment
+                  (identifier))))))
         (expression_statement
           (comparison_expression
             left: (borrow_expression

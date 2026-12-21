@@ -243,8 +243,25 @@ static void lookahead_stops_at_the_first_leaf(void) {
   }
 }
 
+static void word_left_to_the_lexer_reads_only_a_non_ascii_follower(void) {
+  static const struct {
+    const char *source;
+    size_t end;
+  } cases[] = {
+    {"in\x85x", 3},
+    {"in x", 2},
+  };
+  bool valid[TOKEN_COUNT] = {[SPLIT_WORD] = true};
+  for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
+    Input input = input_for(cases[i].source);
+    assert(!tree_sitter_rust_external_scanner_scan(NULL, &input.lexer, valid));
+    assert(input.position == cases[i].end);
+  }
+}
+
 int main(void) {
   lookahead_stops_at_the_first_leaf();
+  word_left_to_the_lexer_reads_only_a_non_ascii_follower();
   repetition_open_keeps_lookahead_within_its_group();
   source_start_returns_only_an_enabled_marker();
   brace_lookahead_survives_serialization_without_consuming_comments();

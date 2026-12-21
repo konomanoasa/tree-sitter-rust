@@ -824,6 +824,9 @@ test("Parenthesizing a range result preserves the grouping of its following oper
     ["break .. + b", "break ..", "left", "arithmetic_or_logical_expression"],
     ["|| .. as u8", "|| ..", "value", "type_cast_expression"],
     ["_ = .. as u8", "_ = ..", "value", "type_cast_expression"],
+    ["a && .. == b", "a && ..", "left", "comparison_expression"],
+    ["a || .. as u8", "a || ..", "value", "type_cast_expression"],
+    ["a && .. + b", "a && ..", "left", "arithmetic_or_logical_expression"],
     ["{} == .. + m", "{} == ..", "left", "arithmetic_or_logical_expression"],
     ["return x + .. .field", "return x + ..", "value", "field_expression"],
     ["|| x = y + ..?", "|| x = y + ..", "value", "try_propagation_expression"],
@@ -883,6 +886,53 @@ test("Adding an if body leaves the first block in the jump value", () => {
       assert.equal(value?.type, type);
       assert.equal(value?.text, `${operand} {}`);
     }
+  }
+});
+
+test("An empty dyn or impl type leaves the following operator to its enclosing expression or path", () => {
+  const parser = createParser();
+  for (const [word, kind] of [
+    ["dyn", "trait_object_type"],
+    ["impl", "impl_trait_type"],
+  ]) {
+    for (const [suffix, parent, field] of [
+      ["< y", "comparison_expression", "left"],
+      ["& y", "arithmetic_or_logical_expression", "left"],
+      ["&& y", "lazy_boolean_expression", "left"],
+      ["* y", "arithmetic_or_logical_expression", "left"],
+      ["as T", "type_cast_expression", "value"],
+    ]) {
+      const source = `fn f(){let _ = x as ${word} ${suffix};}`;
+      const root = parser.parse(source).rootNode;
+      assert.equal(root.hasError, false, source);
+      const value = root
+        .descendantsOfType("let_statement")[0]
+        .childForFieldName("value");
+      assert.equal(value?.type, parent, source);
+      const cast = value.childForFieldName(field);
+      assert.equal(cast?.type, "type_cast_expression", source);
+      const type = cast.childForFieldName("type");
+      assert.equal(type?.type, kind, source);
+      assert.equal(type.text, word, source);
+    }
+
+    const path = parser.parse(`type U = <${word} as T>::U;`).rootNode;
+    assert.equal(path.hasError, false, word);
+    const target = path
+      .descendantsOfType("qualified_path_type")[0]
+      .childForFieldName("type");
+    assert.equal(target?.type, kind, word);
+    assert.equal(target.text, word, word);
+    assert.equal(
+      parser.parse(`fn f(){x as ${word}?;}`).rootNode.hasError,
+      true,
+      word,
+    );
+    assert.equal(
+      parser.parse(`fn f(){x as ${word} ?Sized;}`).rootNode.hasError,
+      false,
+      word,
+    );
   }
 });
 
@@ -1084,6 +1134,56 @@ test("An underscore can discard a value only at an assignee position", () => {
         .descendantsOfType("underscore_expression")
         .map((n) => n.parent?.type),
       parents,
+    );
+  }
+});
+
+test("A destructuring assignment needs grouping inside a range endpoint or let condition", () => {
+  for (const [body, assignment, owner, field] of [
+    ["if let a = (_ = b..) {}", "_ = b..", "let_condition", "value"],
+    [
+      "while let a = ([_, x] = c..d) {}",
+      "[_, x] = c..d",
+      "let_condition",
+      "value",
+    ],
+    [
+      "match x { _ if let a = (S { x: _ } = c..) => () }",
+      "S { x: _ } = c..",
+      "match_guard_condition",
+      "value",
+    ],
+    ["a..((_, b) = c..)", "(_, b) = c..", "range_expression", "end"],
+    [
+      "let _ = ..=(T(_, x) = c..d);",
+      "T(_, x) = c..d",
+      "range_expression",
+      "end",
+    ],
+  ]) {
+    const parser = createParser();
+    const source = `fn f(){${body}}`;
+    const tree = parser.parse(source);
+    const grouped = `(${assignment})`;
+    assert.equal(tree.rootNode.hasError, false, source);
+    const operand = tree.rootNode
+      .descendantsOfType(owner)[0]
+      .childForFieldName(field);
+    assert.equal(operand?.type, "grouped_expression", source);
+    assert.equal(operand.text, grouped, source);
+    assert.equal(
+      operand.firstNamedChild?.type,
+      "assignment_expression",
+      source,
+    );
+    const broken = replace(tree, source, grouped, assignment);
+    const edited = parser.parse(broken, tree);
+    assert.equal(edited.rootNode.hasError, true, broken);
+    const repaired = replace(edited, broken, assignment, grouped);
+    assert.deepEqual(
+      snapshot(parser.parse(repaired, edited).rootNode),
+      snapshot(createParser().parse(source).rootNode),
+      source,
     );
   }
 });

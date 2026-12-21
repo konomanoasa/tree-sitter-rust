@@ -56,6 +56,10 @@ const cases = [
       ["let a::b(c)", "let a::b!(c)", false],
       ["as a::b(c)", "as a::b!(c)", false],
       ["println!(x)", "println(x)", false],
+      ["std::println(x)", "a::Self::b(x)", false],
+      ["b(x)", "b!(x)", false],
+      ["a::Self::b!", "Self!", false],
+      ["Self!", "Self", false],
     ],
   },
   {
@@ -455,6 +459,18 @@ const cases = [
     ],
   },
   {
+    name: "Editing an associated constant distinguishes a missing expression from an omitted initializer",
+    initial: "trait T { const X: u8; }",
+    edits: [
+      ["trait T", "impl S", false],
+      ["X", "_", false],
+      ["u8;", "u8 = ;", true],
+      ["= ;", "= 1;", false],
+      [" = 1", "", false],
+      ["impl S", "trait T", false],
+    ],
+  },
+  {
     name: "Editing foreign function qualifiers preserves the independent external parameter list",
     initial: 'unsafe extern "C" { fn f(...); }',
     edits: [
@@ -488,13 +504,35 @@ const cases = [
     ],
   },
   {
+    name: "A plus after an impl lifetime changes generic parameters into a qualified path",
+    initial: "impl <'a /* gap */>::B {}",
+    edits: [
+      [">::B", "+ A>::B", false],
+      ["'a", "'r#type", false],
+      ["+ A", ": 'b", false],
+      [": 'b", "+ A", false],
+    ],
+  },
+  {
     name: "Adding and removing trait bounds preserves the function body",
     initial: "fn f() -> impl {}",
     edits: [
       ["impl", "impl Send + Sync", false],
       ["impl Send + Sync", "dyn 'a", false],
-      ["dyn 'a", "&dyn", false],
+      ["dyn 'a", "&dyn 'a", false],
+      ["&dyn 'a", "&dyn 'a + A", true],
+      ["&dyn 'a + A", "&dyn", false],
       ["&dyn", "impl", false],
+    ],
+  },
+  {
+    name: "Adding a range endpoint moves the comparison inside the right operand of a condition",
+    initial: "fn f(){if a && .. == b {}}",
+    edits: [
+      ["..", "..x", false],
+      ["..x", "..", false],
+      ["== b", "== b == c", true],
+      ["== b == c", "as u8", false],
     ],
   },
   {

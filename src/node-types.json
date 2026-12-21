@@ -84,6 +84,10 @@
             "named": true
           },
           {
+            "type": "lazy_boolean_expression",
+            "named": true
+          },
+          {
             "type": "literal_expression",
             "named": true
           },
@@ -3378,6 +3382,10 @@
           },
           {
             "type": "index_expression",
+            "named": true
+          },
+          {
+            "type": "lazy_boolean_expression",
             "named": true
           },
           {
@@ -8134,7 +8142,17 @@
   {
     "type": "macro_frag_spec",
     "named": true,
-    "fields": {}
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": false,
+      "types": [
+        {
+          "type": "raw_identifier",
+          "named": true
+        }
+      ]
+    }
   },
   {
     "type": "macro_invocation",
@@ -14235,6 +14253,10 @@
           },
           {
             "type": "index_expression",
+            "named": true
+          },
+          {
+            "type": "lazy_boolean_expression",
             "named": true
           },
           {
