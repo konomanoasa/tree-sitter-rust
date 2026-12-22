@@ -160,7 +160,6 @@ static unsigned xid_kind(int32_t c) {
   return 0;
 }
 
-// Consumes a surrogate pair split across UTF-16 input chunks to read it.
 static int32_t peek_scalar(TSLexer *lexer) {
   return high_surrogate(lexer->lookahead) ? take_scalar(lexer)
                                           : lexer->lookahead;
@@ -180,8 +179,6 @@ static void add_character(Word *word, int32_t c) {
   word->supplementary |= c > 0xffff;
 }
 
-// Classifying a surrogate pair split across UTF-16 input chunks consumes it,
-// so token ends are marked before reading a word.
 static bool word_start(TSLexer *lexer, Word *word) {
   int32_t c = lexer->lookahead;
   if (xid_kind(c) != 2 && !high_surrogate(c)) return false;
@@ -191,8 +188,7 @@ static bool word_start(TSLexer *lexer, Word *word) {
   return true;
 }
 
-// Returns the lookahead after the word, or -1 when the character after the
-// word was consumed to classify it.
+// -1 means lookahead was consumed to classify a split surrogate pair.
 static int32_t read_word(TSLexer *lexer, Word *word, bool mark) {
   for (;;) {
     int32_t c = lexer->lookahead;
@@ -224,7 +220,6 @@ static bool path_keyword(const char *word) {
   return visibility_keyword(word) || !strcmp(word, "Self");
 }
 
-// Sets *next as read_word does.
 static bool raw_name(TSLexer *lexer, int32_t *next) {
   Word name = {0};
   if (!word_start(lexer, &name)) return false;
@@ -358,7 +353,6 @@ static bool is_keyword(const char *name) {
   return false;
 }
 
-// Sets *next as read_word does for a lifetime.
 static int after_apostrophe(TSLexer *lexer, int32_t *next) {
   int32_t first = lexer->lookahead;
   if (xid_kind(first) != 2 && !high_surrogate(first))
@@ -1032,7 +1026,6 @@ static int lookahead_marker(Scanner *state, TSLexer *lexer, const bool *valid) {
     state->after_brace = BRACE_ENDS;
     int32_t c = lexer->lookahead;
     if (prefix_delimiter(c) || xid_kind(c)) return -1;
-    // keyword_end reads nothing before a high surrogate.
     int kind = keyword_end(lexer, valid);
     return high_surrogate(c) && xid_kind(take_scalar(lexer)) ? -1 : kind;
   }
@@ -1175,7 +1168,6 @@ bool tree_sitter_rust_external_scanner_scan(
       state->in_string = false;
       return emit(lexer, valid, STRING_CLOSE_QUOTE);
     }
-    // Skipping trivia here could mask an invalid string character.
     if (recovering) return false;
   }
   if (valid[CHAR_QUOTE] && (!recovering || state->in_char)) {

@@ -205,7 +205,6 @@ const compoundOperator = ($) =>
     "<<=",
     alias($._shift_right_assign, ">>="),
   );
-// The unreachable sentinel keeps these operators out of let operands.
 const letOperand = ($, context, wrap = (operand) => operand) =>
   choice(
     seq(optional($._misplaced_underscore), wrap($[`_${context}_let_operand`])),
@@ -276,8 +275,6 @@ const jumpValue = ($, word, value) =>
 const rangeForm = (name) => ($) => alias($[name], $.range_expression);
 
 function operators(context) {
-  // After a statement-leading macro, rustc parses the first range with
-  // a value endpoint, then resumes ordinary statement operators once.
   const restricted = context === "condition";
   const macro = context === "macro";
   const resumed = context === "after_macro_range";
@@ -461,7 +458,6 @@ function operators(context) {
         field("value", arithmeticOperand($)),
         keyword($, "as"),
         field("type", $._type_no_bounds),
-        // Reject a postfix immediately after a cast, even inside a closure or jump.
         optional(seq(choice(".", "?"), $._error_sentinel)),
       ),
     ),
@@ -683,7 +679,6 @@ function operators(context) {
     );
   };
   if (!statement) {
-    // A nested operand ending in `..` can leave `.` or `?` for the nearest owner.
     const body = ($) => $[`_${context}_postfix_value`];
     const assignment = assignments(body, "postfix_");
     rules[`_${context}_postfix_value`] = ($) =>
@@ -1053,7 +1048,6 @@ export default grammar({
   externals: ($) => tokens.externals.map(({ name }) => $[name]),
   extras: ($) => [whiteSpace, $.line_comment, $.block_comment],
 
-  // Hidden rules pass their fields to the parent, even under aliases.
   rules: {
     crate: ($) =>
       seq(
@@ -2267,8 +2261,6 @@ export default grammar({
     identifier_pattern: ($) => binding($, $._pattern_no_alt),
     wildcard_pattern: ($) => keyword($, "_"),
     rest_pattern: () => "..",
-    // rustc checks numeric suffixes at the start of a pattern, before
-    // accepting the literal. A leading minus or range operator already starts it.
     literal_pattern: ($) =>
       choice(
         alias($.pattern_literal, $.literal_expression),
