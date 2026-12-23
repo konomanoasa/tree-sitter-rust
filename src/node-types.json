@@ -1633,7 +1633,7 @@
       },
       "path": {
         "multiple": false,
-        "required": false,
+        "required": true,
         "types": [
           {
             "type": "simple_path",
@@ -4243,7 +4243,7 @@
     "named": true,
     "fields": {
       "name": {
-        "multiple": true,
+        "multiple": false,
         "required": true,
         "types": [
           {
@@ -11130,7 +11130,7 @@
     "fields": {},
     "children": {
       "multiple": true,
-      "required": false,
+      "required": true,
       "types": [
         {
           "type": "literal_pattern",
@@ -12657,7 +12657,7 @@
     "fields": {},
     "children": {
       "multiple": true,
-      "required": false,
+      "required": true,
       "types": [
         {
           "type": "for_lifetimes",

@@ -756,10 +756,10 @@ extern crate self;
 
 
 ==================
-A free type alias requires its definition
+A free type alias requires a type after the equals sign
 :error
 ==================
-type T;
+type A = ;
 ---
 
 

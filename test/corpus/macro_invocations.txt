@@ -352,6 +352,41 @@ m! { a::b!{} #[c] d!{ f(a) @ (b,) (c,) (d + 1) } }
               integer: (number_digits))))))))
 
 ==================
+A string suffix spelled like a raw prefix leaves escapes in the following string
+==================
+m!(["a"r"\")]"]);
+macro_rules! n { () => { $(r"a"br"\"]")* } }
+---
+
+(crate
+  (item
+    (macro_invocation_semi
+      path: (simple_path
+        (identifier))
+      tree: (delim_token_tree
+        (delim_token_tree
+          (string_literal
+            (string_content)
+            (literal_suffix))
+          (string_literal
+            (escape_sequence)
+            (string_content))))))
+  (item
+    (macro_rules_definition
+      name: (identifier)
+      (macro_rule
+        matcher: (macro_matcher)
+        transcriber: (macro_transcriber
+          (transcriber_repetition
+            (raw_string_literal
+              (literal_prefix)
+              (string_content)
+              (literal_suffix))
+            (string_literal
+              (escape_sequence)
+              (string_content))))))))
+
+==================
 A dot following nested braces stays in the enclosing token tree
 ==================
 m! { "a" #[b] c!{}.await; }

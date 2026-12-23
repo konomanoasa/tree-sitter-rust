@@ -459,6 +459,17 @@ const cases = [
     ],
   },
   {
+    name: "Editing a free type alias preserves its bounds and distinguishes an empty first where clause",
+    initial: "type A<T>: Copy where T: Copy;",
+    edits: [
+      ["where T", "where where T", false],
+      ["where where T: Copy", "where T: Copy where", true],
+      ["Copy where;", "Copy = ;", true],
+      ["= ;", "= T;", false],
+      [" = T", "", false],
+    ],
+  },
+  {
     name: "Editing an associated constant distinguishes a missing expression from an omitted initializer",
     initial: "trait T { const X: u8; }",
     edits: [

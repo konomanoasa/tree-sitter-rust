@@ -902,19 +902,32 @@ test("An empty dyn or impl type leaves the following operator to its enclosing e
       ["* y", "arithmetic_or_logical_expression", "left"],
       ["as T", "type_cast_expression", "value"],
     ]) {
-      const source = `fn f(){let _ = x as ${word} ${suffix};}`;
-      const root = parser.parse(source).rootNode;
-      assert.equal(root.hasError, false, source);
-      const value = root
-        .descendantsOfType("let_statement")[0]
-        .childForFieldName("value");
-      assert.equal(value?.type, parent, source);
-      const cast = value.childForFieldName(field);
-      assert.equal(cast?.type, "type_cast_expression", source);
-      const type = cast.childForFieldName("type");
-      assert.equal(type?.type, kind, source);
-      assert.equal(type.text, word, source);
+      for (const [prefix, target, targetKind] of [
+        ["", word, kind],
+        ["dyn Fn() -> ", `dyn Fn() -> ${word}`, "trait_object_type"],
+      ]) {
+        const source = `fn f(){let _ = x as ${prefix}${word} ${suffix};}`;
+        const root = parser.parse(source).rootNode;
+        assert.equal(root.hasError, false, source);
+        const value = root
+          .descendantsOfType("let_statement")[0]
+          .childForFieldName("value");
+        assert.equal(value?.type, parent, source);
+        const cast = value.childForFieldName(field);
+        assert.equal(cast?.type, "type_cast_expression", source);
+        const type = cast.childForFieldName("type");
+        assert.equal(type?.type, targetKind, source);
+        assert.equal(type.text, target, source);
+      }
     }
+
+    const index = parser.parse(`fn f(){g::() -> ${word}[0];}`).rootNode;
+    assert.equal(index.hasError, false, word);
+    assert.equal(
+      index.descendantsOfType("index_expression")[0].childForFieldName("value")
+        ?.text,
+      `g::() -> ${word}`,
+    );
 
     const path = parser.parse(`type U = <${word} as T>::U;`).rootNode;
     assert.equal(path.hasError, false, word);

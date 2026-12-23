@@ -563,6 +563,96 @@ fn f(){x as T /* gap */ << 1}
 
 
 ==================
+A return type inside a path takes every following path segment and argument list
+==================
+fn f(){f::(u8) -> a::b(x); <T>::g::(u8) -> F<T>?; y.h::(u8) -> u8()(1);}
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (expression_statement
+          (path_expression
+            (path_in_expression
+              (path_expr_segment
+                (identifier)
+                (type_path_fn
+                  (type_path
+                    (type_path_segment
+                      (identifier)))
+                  (type_path
+                    (type_path_segment
+                      (identifier))
+                    (type_path_segment
+                      (identifier)
+                      (type_path_fn
+                        (type_path
+                          (type_path_segment
+                            (identifier)))))))))))
+        (expression_statement
+          (try_propagation_expression
+            value: (path_expression
+              (qualified_path_in_expression
+                (qualified_path_type
+                  type: (type_path
+                    (type_path_segment
+                      (identifier))))
+                (path_expr_segment
+                  (identifier)
+                  (type_path_fn
+                    (type_path
+                      (type_path_segment
+                        (identifier)))
+                    (type_path
+                      (type_path_segment
+                        (identifier)
+                        (generic_args
+                          (type_path
+                            (type_path_segment
+                              (identifier))))))))))))
+        (expression_statement
+          (method_call_expression
+            receiver: (path_expression
+              (path_in_expression
+                (path_expr_segment
+                  (identifier))))
+            method: (path_expr_segment
+              (identifier)
+              (type_path_fn
+                (type_path
+                  (type_path_segment
+                    (identifier)))
+                (type_path
+                  (type_path_segment
+                    (identifier)
+                    (type_path_fn)))))
+            (call_arguments
+              (literal_expression
+                (integer_literal
+                  integer: (number_digits))))))))))
+
+==================
+A literal cannot be an argument of the type path that ends a path
+:error
+==================
+fn f(){f::(u8) -> u8(1);}
+---
+
+
+
+==================
+A method call needs arguments after the parentheses of its return type
+:error
+==================
+fn f(){x.f::(u8) -> u8();}
+---
+
+
+
+==================
 A block used as an initializer cannot introduce an inner attribute
 :error
 ==================

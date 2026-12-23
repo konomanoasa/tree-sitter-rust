@@ -160,6 +160,46 @@ type A = T<u8, 'a>;
 
 
 ==================
+Free type aliases preserve bounds and where clauses independently of the definition
+==================
+type A;
+type B: Copy = u8;
+type C<T> where T: Copy;
+---
+
+(crate
+  (item
+    (type_alias
+      name: (identifier)))
+  (item
+    (type_alias
+      name: (identifier)
+      (bounds
+        (trait_bound
+          (type_path
+            (type_path_segment
+              (identifier)))))
+      type: (type_path
+        (type_path_segment
+          (identifier)))))
+  (item
+    (type_alias
+      name: (identifier)
+      (generic_params
+        (type_param
+          name: (identifier)))
+      (where_clause
+        (where_predicate
+          (type_path
+            (type_path_segment
+              (identifier)))
+          (bounds
+            (trait_bound
+              (type_path
+                (type_path_segment
+                  (identifier))))))))))
+
+==================
 Traits and implementations preserve associated type declarations, bounds and definitions
 ==================
 trait T { type A = (); }
@@ -747,15 +787,6 @@ type F = &'static for<'a> Fn(&'a T);
                         (identifier)))))))))))))
 
 ==================
-A free type alias cannot declare bounds on its result
-:error
-==================
-type A: Copy = u8;
----
-
-
-
-==================
 The result of a single bound can be another bounded type or a macro invocation
 ==================
 type A = Box<dyn Fn() -> &'static dyn B>;
@@ -845,6 +876,42 @@ fn f(x: impl Fn() -> m!(), y: &dyn Fn() -> a ::m!()) -> impl Fn() -> impl E {}
                       (type_path_segment
                         (identifier))))))))))
       body: (block_expression))))
+
+==================
+The result of a single bound can end in a lone lifetime or a supplementary identifier
+==================
+type A = dyn Fn() -> dyn 'a;
+type B = dyn Fn() -> impl w𝒜;
+---
+
+(crate
+  (item
+    (type_alias
+      name: (identifier)
+      type: (trait_object_type
+        (trait_bound
+          (type_path
+            (type_path_segment
+              (identifier)
+              (type_path_fn
+                (trait_object_type
+                  (bounds
+                    (lifetime_token
+                      (identifier_text)))))))))))
+  (item
+    (type_alias
+      name: (identifier)
+      type: (trait_object_type
+        (trait_bound
+          (type_path
+            (type_path_segment
+              (identifier)
+              (type_path_fn
+                (impl_trait_type
+                  (trait_bound
+                    (type_path
+                      (type_path_segment
+                        (identifier)))))))))))))
 
 ==================
 An ungrouped dyn return type leaves a following bound ambiguous

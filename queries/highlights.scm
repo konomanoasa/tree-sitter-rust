@@ -5,6 +5,13 @@
       _ @variable)
   ])
 
+(const_param
+  [
+    (identifier) @variable
+    (raw_identifier
+      _ @variable)
+  ])
+
 (extern_crate
   [
     (identifier) @variable
@@ -417,120 +424,15 @@
   .
   "(")
 
-[
-  (matcher_repetition
-    separator: [
-      (raw_identifier
-        _ @punctuation.delimiter)
-      (lifetime_token
-        _ @punctuation.delimiter)
-    ])
-  (transcriber_repetition
-    separator: [
-      (raw_identifier
-        _ @punctuation.delimiter)
-      (lifetime_token
-        _ @punctuation.delimiter)
-    ])
-]
-
-(matcher_repetition
+(_
   separator: [
-    "!"
-    "!="
-    "#"
-    "$"
-    "%"
-    "%="
-    "&"
-    "&&"
-    "&="
-    "*="
-    "+="
-    "-"
-    "-="
-    "->"
-    ".."
-    "..."
-    "..="
-    "/"
-    "/="
-    "<"
-    "<-"
-    "<<"
-    "<<="
-    "<="
-    "="
-    "=="
-    "=>"
-    ">"
-    ">="
-    ">>"
-    ">>="
-    "@"
-    "Self"
-    "^"
-    "^="
-    "_"
-    "abstract"
-    "as"
-    "async"
-    "await"
-    "become"
-    "box"
-    "break"
-    "const"
-    "continue"
-    "crate"
-    "do"
-    "dyn"
-    "else"
-    "enum"
-    "extern"
-    "false"
-    "final"
-    "fn"
-    "for"
-    "gen"
-    (identifier)
-    "if"
-    "impl"
-    "in"
-    "let"
-    "loop"
-    "macro"
-    "match"
-    "mod"
-    "move"
-    "mut"
-    "override"
-    "priv"
-    "pub"
-    "ref"
-    "return"
-    "self"
-    "static"
-    "struct"
-    "super"
-    "trait"
-    "true"
-    "try"
-    "type"
-    "typeof"
-    "unsafe"
-    "unsized"
-    "use"
-    "virtual"
-    "where"
-    "while"
-    "yield"
-    "|"
-    "|="
-    "||"
-    "~"
-  ] @punctuation.delimiter)
+    (raw_identifier
+      _ @punctuation.delimiter)
+    (lifetime_token
+      _ @punctuation.delimiter)
+  ])
 
-(transcriber_repetition
+(_
   separator: [
     "!"
     "!="
