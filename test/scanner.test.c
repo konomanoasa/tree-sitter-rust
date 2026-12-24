@@ -48,26 +48,23 @@ static Input input_for(const char *text) {
     .length = strlen(text)};
 }
 
-static void
-brace_lookahead_survives_serialization_without_consuming_comments(void) {
-  void *state = tree_sitter_rust_external_scanner_create();
-  bool valid[TOKEN_COUNT] = {[RBRACE] = true, [LET_ELSE] = true};
-  Input input = input_for("} /* nested /* c */ */ else");
-  assert(tree_sitter_rust_external_scanner_scan(state, &input.lexer, valid));
-  assert(input.lexer.result_symbol == RBRACE && input.marked == 1);
-  char buffer[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
-  unsigned length = tree_sitter_rust_external_scanner_serialize(state, buffer);
-  assert(length == 1);
-  tree_sitter_rust_external_scanner_destroy(state);
-  state = tree_sitter_rust_external_scanner_create();
-  tree_sitter_rust_external_scanner_deserialize(state, buffer, length);
-  input = input_for("else");
-  assert(!tree_sitter_rust_external_scanner_scan(state, &input.lexer, valid));
-  tree_sitter_rust_external_scanner_deserialize(state, NULL, 0);
-  input = input_for("else{");
-  assert(tree_sitter_rust_external_scanner_scan(state, &input.lexer, valid));
-  assert(input.lexer.result_symbol == LET_ELSE && input.position == 4);
-  tree_sitter_rust_external_scanner_destroy(state);
+static void macro_end_looks_past_comments_without_consuming_them(void) {
+  static const struct {
+    const char *follower;
+    int kind;
+  } cases[] = {
+    {" /* nested /* c */ */ ?", MACRO_VALUE_END},
+    {" // c\n.f()", MACRO_VALUE_END},
+    {" /* c */ ..", MACRO_ITEM_END},
+    {" else", MACRO_ITEM_END},
+    {" /* c */", MACRO_ITEM_END},
+  };
+  bool valid[TOKEN_COUNT] = {[MACRO_VALUE_END] = true, [MACRO_ITEM_END] = true};
+  for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
+    Input input = input_for(cases[i].follower);
+    assert(tree_sitter_rust_external_scanner_scan(NULL, &input.lexer, valid));
+    assert(input.lexer.result_symbol == cases[i].kind && input.marked == 0);
+  }
 }
 
 static void
@@ -264,7 +261,7 @@ int main(void) {
   word_left_to_the_lexer_reads_only_a_non_ascii_follower();
   repetition_open_keeps_lookahead_within_its_group();
   source_start_returns_only_an_enabled_marker();
-  brace_lookahead_survives_serialization_without_consuming_comments();
+  macro_end_looks_past_comments_without_consuming_them();
   recovery_distinguishes_a_saved_literal_closer_from_a_new_opener();
   raw_string_allows_255_hashes_and_rejects_256();
   return 0;

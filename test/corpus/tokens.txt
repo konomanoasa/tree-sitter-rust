@@ -81,6 +81,35 @@ BOM retains the original byte position of a non-ASCII identifier
 0:8 - 0:9           "}"
 
 ==================
+A raw name spelled like a raw prefix leaves the following pound sign separate
+:cst
+==================
+m!(r#r#a 'r#r#b);
+---
+
+0:0  - 0:17   crate
+0:0  - 0:17     item
+0:0  - 0:17       macro_invocation_semi
+0:0  - 0:1          path: simple_path
+0:0  - 0:1            identifier `m`
+0:1  - 0:2          "!"
+0:2  - 0:16         tree: delim_token_tree
+0:2  - 0:3            "("
+0:3  - 0:6            raw_identifier
+0:3  - 0:5              "r#"
+0:5  - 0:6              identifier_text `r`
+0:6  - 0:7            "#"
+0:7  - 0:8            identifier `a`
+0:9  - 0:13           lifetime_token
+0:9  - 0:10             "'"
+0:10 - 0:12             "r#"
+0:12 - 0:13             identifier_text `r`
+0:13 - 0:14           "#"
+0:14 - 0:15           identifier `b`
+0:15 - 0:16           ")"
+0:16 - 0:17         ";"
+
+==================
 A reserved raw identifier cannot split into punctuation and a keyword
 :error
 ==================

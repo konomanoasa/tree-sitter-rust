@@ -1381,7 +1381,7 @@
     "fields": {},
     "children": {
       "multiple": true,
-      "required": false,
+      "required": true,
       "types": [
         {
           "type": "array_type",
@@ -1389,18 +1389,6 @@
         },
         {
           "type": "bare_function_type",
-          "named": true
-        },
-        {
-          "type": "bounds",
-          "named": true
-        },
-        {
-          "type": "generic_args",
-          "named": true
-        },
-        {
-          "type": "identifier",
           "named": true
         },
         {
@@ -1428,10 +1416,6 @@
           "named": true
         },
         {
-          "type": "raw_identifier",
-          "named": true
-        },
-        {
           "type": "raw_pointer_type",
           "named": true
         },
@@ -1456,7 +1440,26 @@
           "named": true
         },
         {
-          "type": "type_path_fn",
+          "type": "type_path_segment",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "associated_type_bounds",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "bounds",
+          "named": true
+        },
+        {
+          "type": "type_path_segment",
           "named": true
         }
       ]
@@ -1947,10 +1950,6 @@
           "named": true
         },
         {
-          "type": "self_param",
-          "named": true
-        },
-        {
           "type": "slice_type",
           "named": true
         },
@@ -2027,6 +2026,10 @@
         },
         {
           "type": "reference_type",
+          "named": true
+        },
+        {
+          "type": "self_param",
           "named": true
         },
         {
@@ -2243,15 +2246,7 @@
         "required": true,
         "types": [
           {
-            "type": "arithmetic_or_logical_expression",
-            "named": true
-          },
-          {
             "type": "array_expression",
-            "named": true
-          },
-          {
-            "type": "assignment_expression",
             "named": true
           },
           {
@@ -2280,10 +2275,6 @@
           },
           {
             "type": "closure_expression",
-            "named": true
-          },
-          {
-            "type": "compound_assignment_expression",
             "named": true
           },
           {
@@ -2364,10 +2355,6 @@
           },
           {
             "type": "tuple_indexing_expression",
-            "named": true
-          },
-          {
-            "type": "type_cast_expression",
             "named": true
           },
           {
@@ -4601,15 +4588,7 @@
         "required": true,
         "types": [
           {
-            "type": "arithmetic_or_logical_expression",
-            "named": true
-          },
-          {
             "type": "array_expression",
-            "named": true
-          },
-          {
-            "type": "assignment_expression",
             "named": true
           },
           {
@@ -4638,10 +4617,6 @@
           },
           {
             "type": "closure_expression",
-            "named": true
-          },
-          {
-            "type": "compound_assignment_expression",
             "named": true
           },
           {
@@ -4722,10 +4697,6 @@
           },
           {
             "type": "tuple_indexing_expression",
-            "named": true
-          },
-          {
-            "type": "type_cast_expression",
             "named": true
           },
           {
@@ -5674,10 +5645,6 @@
         {
           "type": "outer_attribute",
           "named": true
-        },
-        {
-          "type": "self_param",
-          "named": true
         }
       ]
     }
@@ -5692,6 +5659,10 @@
       "types": [
         {
           "type": "function_param",
+          "named": true
+        },
+        {
+          "type": "self_param",
           "named": true
         }
       ]
@@ -5711,6 +5682,10 @@
         },
         {
           "type": "associated_type_binding",
+          "named": true
+        },
+        {
+          "type": "associated_type_bounds",
           "named": true
         },
         {
@@ -5785,12 +5760,12 @@
     }
   },
   {
-    "type": "generic_params",
+    "type": "generic_param",
     "named": true,
     "fields": {},
     "children": {
       "multiple": true,
-      "required": false,
+      "required": true,
       "types": [
         {
           "type": "const_param",
@@ -5806,6 +5781,21 @@
         },
         {
           "type": "type_param",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "generic_params",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "generic_param",
           "named": true
         }
       ]
@@ -10261,15 +10251,7 @@
         "required": true,
         "types": [
           {
-            "type": "arithmetic_or_logical_expression",
-            "named": true
-          },
-          {
             "type": "array_expression",
-            "named": true
-          },
-          {
-            "type": "assignment_expression",
             "named": true
           },
           {
@@ -10298,10 +10280,6 @@
           },
           {
             "type": "closure_expression",
-            "named": true
-          },
-          {
-            "type": "compound_assignment_expression",
             "named": true
           },
           {
@@ -10382,10 +10360,6 @@
           },
           {
             "type": "tuple_indexing_expression",
-            "named": true
-          },
-          {
-            "type": "type_cast_expression",
             "named": true
           },
           {
@@ -10586,10 +10560,6 @@
         {
           "type": "raw_identifier",
           "named": true
-        },
-        {
-          "type": "type_path_fn",
-          "named": true
         }
       ]
     }
@@ -10637,11 +10607,7 @@
       "required": true,
       "types": [
         {
-          "type": "path_in_expression",
-          "named": true
-        },
-        {
-          "type": "qualified_path_in_expression",
+          "type": "path_expression",
           "named": true
         }
       ]
@@ -11137,11 +11103,7 @@
           "named": true
         },
         {
-          "type": "path_in_expression",
-          "named": true
-        },
-        {
-          "type": "qualified_path_in_expression",
+          "type": "path_expression",
           "named": true
         }
       ]
@@ -11673,11 +11635,15 @@
       }
     },
     "children": {
-      "multiple": false,
+      "multiple": true,
       "required": false,
       "types": [
         {
           "type": "lifetime_token",
+          "named": true
+        },
+        {
+          "type": "outer_attribute",
           "named": true
         }
       ]
@@ -12597,7 +12563,7 @@
       "required": false,
       "types": [
         {
-          "type": "rest_pattern",
+          "type": "struct_pattern_et_cetera",
           "named": true
         },
         {
@@ -12606,6 +12572,11 @@
         }
       ]
     }
+  },
+  {
+    "type": "struct_pattern_et_cetera",
+    "named": true,
+    "fields": {}
   },
   {
     "type": "struct_pattern_field",
@@ -12830,10 +12801,6 @@
         },
         {
           "type": "trait_bound",
-          "named": true
-        },
-        {
-          "type": "use_bound",
           "named": true
         }
       ]
@@ -14431,73 +14398,6 @@
     }
   },
   {
-    "type": "type_path_fn",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "array_type",
-          "named": true
-        },
-        {
-          "type": "bare_function_type",
-          "named": true
-        },
-        {
-          "type": "impl_trait_type",
-          "named": true
-        },
-        {
-          "type": "inferred_type",
-          "named": true
-        },
-        {
-          "type": "macro_invocation",
-          "named": true
-        },
-        {
-          "type": "never_type",
-          "named": true
-        },
-        {
-          "type": "parenthesized_type",
-          "named": true
-        },
-        {
-          "type": "qualified_type_path",
-          "named": true
-        },
-        {
-          "type": "raw_pointer_type",
-          "named": true
-        },
-        {
-          "type": "reference_type",
-          "named": true
-        },
-        {
-          "type": "slice_type",
-          "named": true
-        },
-        {
-          "type": "trait_object_type",
-          "named": true
-        },
-        {
-          "type": "tuple_type",
-          "named": true
-        },
-        {
-          "type": "type_path",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
     "type": "type_path_segment",
     "named": true,
     "fields": {},
@@ -14515,10 +14415,6 @@
         },
         {
           "type": "raw_identifier",
-          "named": true
-        },
-        {
-          "type": "type_path_fn",
           "named": true
         }
       ]

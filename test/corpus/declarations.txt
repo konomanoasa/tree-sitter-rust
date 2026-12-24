@@ -9,11 +9,13 @@ struct S<'a, T>(&'a T);
     (struct_item
       name: (identifier)
       (generic_params
-        (lifetime_param
-          name: (lifetime_token
-            (identifier_text)))
-        (type_param
-          name: (identifier)))
+        (generic_param
+          (lifetime_param
+            name: (lifetime_token
+              (identifier_text))))
+        (generic_param
+          (type_param
+            name: (identifier))))
       (tuple_fields
         (tuple_field
           type: (reference_type
@@ -22,6 +24,45 @@ struct S<'a, T>(&'a T);
             type: (type_path
               (type_path_segment
                 (identifier)))))))))
+
+==================
+Each generic parameter owns its attributes
+==================
+fn f<#[a] 'a, #[b] T, #[c] const N: u8>() {}
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (generic_params
+        (generic_param
+          (outer_attribute
+            (attr
+              path: (simple_path
+                (identifier))))
+          (lifetime_param
+            name: (lifetime_token
+              (identifier_text))))
+        (generic_param
+          (outer_attribute
+            (attr
+              path: (simple_path
+                (identifier))))
+          (type_param
+            name: (identifier)))
+        (generic_param
+          (outer_attribute
+            (attr
+              path: (simple_path
+                (identifier))))
+          (const_param
+            name: (identifier)
+            type: (type_path
+              (type_path_segment
+                (identifier))))))
+      (function_parameters)
+      body: (block_expression))))
 
 ==================
 Generic arguments attach to their own path segments
@@ -60,9 +101,10 @@ fn f() where for<'a> F: Copy, for<'b> fn(&'b u8): Copy {}
         (where_predicate
           (for_lifetimes
             (generic_params
-              (lifetime_param
-                name: (lifetime_token
-                  (identifier_text)))))
+              (generic_param
+                (lifetime_param
+                  name: (lifetime_token
+                    (identifier_text))))))
           (type_path
             (type_path_segment
               (identifier)))
@@ -74,9 +116,10 @@ fn f() where for<'a> F: Copy, for<'b> fn(&'b u8): Copy {}
         (where_predicate
           (for_lifetimes
             (generic_params
-              (lifetime_param
-                name: (lifetime_token
-                  (identifier_text)))))
+              (generic_param
+                (lifetime_param
+                  name: (lifetime_token
+                    (identifier_text))))))
           (bare_function_type
             (bare_function_param
               (reference_type
@@ -103,10 +146,11 @@ type T = use<'a, N>;
     (type_alias
       name: (identifier)
       type: (trait_object_type
-        (use_bound
-          (lifetime_token
-            (identifier_text))
-          (identifier))))))
+        (bounds
+          (use_bound
+            (lifetime_token
+              (identifier_text))
+            (identifier)))))))
 
 ==================
 A restricted import owns nested use trees and a rename
@@ -186,8 +230,9 @@ type C<T> where T: Copy;
     (type_alias
       name: (identifier)
       (generic_params
-        (type_param
-          name: (identifier)))
+        (generic_param
+          (type_param
+            name: (identifier))))
       (where_clause
         (where_predicate
           (type_path
@@ -355,11 +400,31 @@ type F = Fn(u8, self);
       type: (type_path
         (type_path_segment
           (identifier)
-          (type_path_fn
+          (generic_args
             (type_path
               (type_path_segment
                 (identifier)))
             (type_path
+              (type_path_segment))))))))
+
+==================
+A function pointer keeps a raw pointer to self as a type in any parameter
+==================
+type F = fn(*const self, *mut self);
+---
+
+(crate
+  (item
+    (type_alias
+      name: (identifier)
+      type: (bare_function_type
+        (bare_function_param
+          (raw_pointer_type
+            type: (type_path
+              (type_path_segment))))
+        (bare_function_param
+          (raw_pointer_type
+            type: (type_path
               (type_path_segment))))))))
 
 ==================
@@ -373,8 +438,7 @@ type F = fn(&self, &self::T);
     (type_alias
       name: (identifier)
       type: (bare_function_type
-        (bare_function_param
-          (self_param))
+        (self_param)
         (bare_function_param
           (reference_type
             type: (type_path
@@ -475,7 +539,8 @@ type T = F<(), 1, N, ((_)), Item = U>;
               (parenthesized_type
                 (inferred_type)))
             (associated_type_binding
-              (identifier)
+              (type_path_segment
+                (identifier))
               (type_path
                 (type_path_segment
                   (identifier))))))))))
@@ -491,15 +556,16 @@ struct S<const N: i32 = -12>;
     (struct_item
       name: (identifier)
       (generic_params
-        (const_param
-          name: (identifier)
-          type: (type_path
-            (type_path_segment
-              (identifier)))
-          default: (negation_expression
-            value: (literal_expression
-              (integer_literal
-                integer: (number_digits)))))))))
+        (generic_param
+          (const_param
+            name: (identifier)
+            type: (type_path
+              (type_path_segment
+                (identifier)))
+            default: (negation_expression
+              value: (literal_expression
+                (integer_literal
+                  integer: (number_digits))))))))))
 
 ==================
 Associated constraints accept segment arguments and an empty bound list
@@ -523,16 +589,18 @@ type A = T<'a, u8, -false, Item::<U>=V, Output:>;
             (negation_expression
               value: (literal_expression))
             (associated_type_binding
-              (identifier)
-              (generic_args
-                (type_path
-                  (type_path_segment
-                    (identifier))))
+              (type_path_segment
+                (identifier)
+                (generic_args
+                  (type_path
+                    (type_path_segment
+                      (identifier)))))
               (type_path
                 (type_path_segment
                   (identifier))))
-            (associated_type_binding
-              (identifier))))))))
+            (associated_type_bounds
+              (type_path_segment
+                (identifier)))))))))
 
 ==================
 A positional argument cannot follow an associated constraint
@@ -586,13 +654,16 @@ type A = F<use<T>, Item = use<U>>;
           (identifier)
           (generic_args
             (trait_object_type
-              (use_bound
-                (identifier)))
-            (associated_type_binding
-              (identifier)
-              (trait_object_type
+              (bounds
                 (use_bound
-                  (identifier))))))))))
+                  (identifier))))
+            (associated_type_binding
+              (type_path_segment
+                (identifier))
+              (trait_object_type
+                (bounds
+                  (use_bound
+                    (identifier)))))))))))
 
 ==================
 A where predicate bounds a function type or a reference to one with a result
@@ -712,8 +783,9 @@ fn f() where use<T>: A {}
       (where_clause
         (where_predicate
           (trait_object_type
-            (use_bound
-              (identifier)))
+            (bounds
+              (use_bound
+                (identifier))))
           (bounds
             (trait_bound
               (type_path
@@ -772,13 +844,14 @@ type F = &'static for<'a> Fn(&'a T);
           (trait_bound
             (for_lifetimes
               (generic_params
-                (lifetime_param
-                  name: (lifetime_token
-                    (identifier_text)))))
+                (generic_param
+                  (lifetime_param
+                    name: (lifetime_token
+                      (identifier_text))))))
             (type_path
               (type_path_segment
                 (identifier)
-                (type_path_fn
+                (generic_args
                   (reference_type
                     lifetime: (lifetime_token
                       (identifier_text))
@@ -807,7 +880,7 @@ fn f(x: impl Fn() -> m!(), y: &dyn Fn() -> a ::m!()) -> impl Fn() -> impl E {}
                 (type_path
                   (type_path_segment
                     (identifier)
-                    (type_path_fn
+                    (generic_args
                       (reference_type
                         lifetime: (lifetime_token
                           (identifier_text))
@@ -825,7 +898,7 @@ fn f(x: impl Fn() -> m!(), y: &dyn Fn() -> a ::m!()) -> impl Fn() -> impl E {}
             (type_path
               (type_path_segment
                 (identifier)
-                (type_path_fn
+                (generic_args
                   (trait_object_type
                     (trait_bound
                       (type_path
@@ -844,7 +917,7 @@ fn f(x: impl Fn() -> m!(), y: &dyn Fn() -> a ::m!()) -> impl Fn() -> impl E {}
               (type_path
                 (type_path_segment
                   (identifier)
-                  (type_path_fn
+                  (generic_args
                     (macro_invocation
                       path: (simple_path
                         (identifier))
@@ -858,7 +931,7 @@ fn f(x: impl Fn() -> m!(), y: &dyn Fn() -> a ::m!()) -> impl Fn() -> impl E {}
                 (type_path
                   (type_path_segment
                     (identifier)
-                    (type_path_fn
+                    (generic_args
                       (macro_invocation
                         path: (simple_path
                           (identifier)
@@ -869,7 +942,7 @@ fn f(x: impl Fn() -> m!(), y: &dyn Fn() -> a ::m!()) -> impl Fn() -> impl E {}
           (type_path
             (type_path_segment
               (identifier)
-              (type_path_fn
+              (generic_args
                 (impl_trait_type
                   (trait_bound
                     (type_path
@@ -893,7 +966,7 @@ type B = dyn Fn() -> impl w𝒜;
           (type_path
             (type_path_segment
               (identifier)
-              (type_path_fn
+              (generic_args
                 (trait_object_type
                   (bounds
                     (lifetime_token
@@ -906,7 +979,7 @@ type B = dyn Fn() -> impl w𝒜;
           (type_path
             (type_path_segment
               (identifier)
-              (type_path_fn
+              (generic_args
                 (impl_trait_type
                   (trait_bound
                     (type_path

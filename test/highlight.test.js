@@ -257,21 +257,122 @@ const cases = [
     ],
   },
   {
-    name: "An extern crate declaration highlights both import keywords",
+    name: "An extern crate declaration and a restricted visibility name modules",
     parts: [
       ["extern", "keyword.import"],
       [" "],
       ["crate", "keyword.import"],
       [" "],
-      ["alloc", "variable"],
-      [";", delimiter],
+      ["alloc", "module"],
       [" "],
+      ["as", "keyword.import"],
+      [" "],
+      ["r#a", "module"],
+      [";", delimiter],
+      ["pub", "keyword.modifier"],
+      ["(", bracket],
+      ["in", "keyword"],
+      [" "],
+      ["super", "module.builtin"],
+      ["::", delimiter],
+      ["b", "module"],
+      [")", bracket],
+      ["mod", "keyword.import"],
+      [" "],
+      ["c", "module"],
+      [";", delimiter],
       ["unsafe", "keyword.modifier"],
       [" "],
       ["extern", "keyword.modifier"],
       [" "],
       ["{", bracket],
       ["}", bracket],
+    ],
+  },
+  {
+    name: "Import, declaration and capture keywords follow their role instead of their spelling",
+    parts: [
+      ["use", "keyword.import"],
+      [" "],
+      ["a", "variable"],
+      ["::", delimiter],
+      ["{", bracket],
+      ["b", "variable"],
+      [" "],
+      ["as", "keyword.import"],
+      [" "],
+      ["c", "variable"],
+      [",", delimiter],
+      ["*", "character.special"],
+      ["}", bracket],
+      [";", delimiter],
+      ["const", "keyword"],
+      [" "],
+      ["D", "constant"],
+      [":", delimiter],
+      ["E", "type"],
+      ["=", "operator"],
+      ["1", "number"],
+      [";", delimiter],
+      ["static", "keyword"],
+      [" "],
+      ["mut", "keyword.modifier"],
+      [" "],
+      ["F", "constant"],
+      [":", delimiter],
+      ["E", "type"],
+      ["=", "operator"],
+      ["1", "number"],
+      [";", delimiter],
+      ["const", "keyword.modifier"],
+      [" "],
+      ["fn", "keyword.function"],
+      [" "],
+      ["f", "function"],
+      ["<", bracket],
+      ["T", "type.definition"],
+      [">()", bracket],
+      ["->", "operator"],
+      ["impl", "keyword"],
+      [" "],
+      ["G", "type"],
+      ["+", "operator"],
+      ["use", "keyword"],
+      ["<", bracket],
+      ["T", "variable"],
+      [">{}", bracket],
+    ],
+  },
+  {
+    name: "The word self names a module in a path and a value on its own",
+    parts: [
+      ["use", "keyword.import"],
+      [" "],
+      ["self", "module.builtin"],
+      ["::", delimiter],
+      ["a", "variable"],
+      [";", delimiter],
+      ["pub", "keyword.modifier"],
+      ["(", bracket],
+      ["self", "module.builtin"],
+      [")", bracket],
+      [" "],
+      ["fn", "keyword.function"],
+      [" "],
+      ["f", "function"],
+      ["(", bracket],
+      ["self", "variable.parameter.builtin"],
+      ["){", bracket],
+      ["self", "variable.builtin"],
+      [".", delimiter],
+      ["b", "function.method.call"],
+      ["(", bracket],
+      ["self", "module.builtin"],
+      ["::", delimiter],
+      ["c", "variable"],
+      [",", delimiter],
+      ["self", "variable.builtin"],
+      [")}", bracket],
     ],
   },
   {
@@ -444,21 +545,6 @@ const cases = [
     ],
   },
   {
-    name: "An incomplete function keeps lexical colors without inventing missing owners",
-    parts: [
-      ["fn"],
-      [" "],
-      ["(", bracket],
-      [")", bracket],
-      [" "],
-      ["{", bracket],
-      [" "],
-      ["1", "number"],
-      [" "],
-      ["+"],
-    ],
-  },
-  {
     name: "A keyword separator and its repetition operator retain only their macro roles",
     parts: [
       ["macro_rules", "keyword.directive.define"],
@@ -522,6 +608,38 @@ const cases = [
     ],
   },
   {
+    name: "An associated type keeps the type capture in a binding and in a bound",
+    parts: [
+      ["type", "keyword.type"],
+      [" "],
+      ["A", "type.definition"],
+      [" "],
+      ["=", "operator"],
+      [" "],
+      ["I", "type"],
+      ["<", bracket],
+      ["B", "type"],
+      [" "],
+      ["=", "operator"],
+      [" "],
+      ["Fn", "type"],
+      ["()", bracket],
+      [" "],
+      ["->", "operator"],
+      [" "],
+      ["C", "type"],
+      [",", delimiter],
+      [" "],
+      ["r#", "type"],
+      ["D", "type"],
+      [":", delimiter],
+      [" "],
+      ["E", "type"],
+      [">", bracket],
+      [";", delimiter],
+    ],
+  },
+  {
     name: "A raw fragment specifier gives its prefix and name the type capture",
     parts: [
       ["macro_rules", "keyword.directive.define"],
@@ -552,6 +670,15 @@ for (const { name, parts } of cases) {
     assert.deepEqual(renderedBytes(source), expected, source);
   });
 }
+
+test("An incomplete function keeps the captures that need no owner", () => {
+  const source = "fn () { 1 +";
+  const captured = renderedBytes(source);
+  assert.deepEqual(
+    [..."(){1"].map((leaf) => captured[source.indexOf(leaf)]),
+    [bracket, bracket, bracket, "number"],
+  );
+});
 
 test("Lifetimes and labels need a Rust context outside macro input", () => {
   const tree = createParser().parse(
@@ -602,9 +729,9 @@ test("Transcribed metavariables have the same capture with or without a matching
   );
 });
 
-test("Raw identifiers and keyword metavariables keep parameter captures on their leaves", () => {
+test("Raw identifiers, placeholders and keyword metavariables keep parameter captures behind comments", () => {
   const tree = createParser().parse(
-    "macro_rules! m { ($r#type:ident $if:tt) => { $r#type $if $crate } }",
+    "macro_rules! m { ($/*c*/r#type:ident $if:tt $ // d\n a:tt $_:tt) => { $r#type $/*c*//*d*/if $ a $/*c*/_ $crate } }",
   );
   assert.equal(tree.rootNode.hasError, false);
   const query = new Parser.Query(rust, rust.HIGHLIGHTS_QUERY);
@@ -617,9 +744,13 @@ test("Raw identifiers and keyword metavariables keep parameter captures on their
       ["r#", 0],
       ["type", 0],
       ["if", 0],
+      ["a", 0],
+      ["_", 0],
       ["r#", 0],
       ["type", 0],
       ["if", 0],
+      ["a", 0],
+      ["_", 0],
     ],
   );
 });
@@ -838,10 +969,10 @@ test("The continuation capture spans the original CRLF and its trailing whitespa
   );
 });
 
-test("Never types, rest patterns and struct updates capture the anonymous punctuation leaves", () => {
+test("Never types, rest patterns, omitted fields and struct updates capture the anonymous punctuation leaves", () => {
   const parser = createParser();
   const root = parser.parse(
-    "type Never = !; fn f(x: T) { match x { [..] => 0 }; let y = S { a, ..x }; }",
+    "type Never = !; fn f(x: T) { match x { [..] => 0 }; let S { a, .. } = x; let y = S { a, ..x }; }",
   ).rootNode;
   assert.equal(root.hasError, false);
   const query = new Parser.Query(rust, rust.HIGHLIGHTS_QUERY);
@@ -852,6 +983,7 @@ test("Never types, rest patterns and struct updates capture the anonymous punctu
     symbols.map(({ name, node }) => [node.type, name, node.childCount]),
     [
       ["!", "type.builtin", 0],
+      ["..", "operator", 0],
       ["..", "operator", 0],
       ["..", "operator", 0],
     ],

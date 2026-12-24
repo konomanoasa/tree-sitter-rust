@@ -16,8 +16,7 @@ impl T for S { type A = (); fn f(&self) {} }
         (function
           name: (identifier)
           (function_parameters
-            (function_param
-              (self_param)))))))
+            (self_param))))))
   (item
     (trait_impl
       trait: (type_path
@@ -34,8 +33,7 @@ impl T for S { type A = (); fn f(&self) {} }
         (function
           name: (identifier)
           (function_parameters
-            (function_param
-              (self_param)))
+            (self_param))
           body: (block_expression))))))
 
 ==================
@@ -50,8 +48,9 @@ fn f() -> !where T: A { loop {} }
   (item
     (trait_impl
       (generic_params
-        (type_param
-          name: (identifier)))
+        (generic_param
+          (type_param
+            name: (identifier))))
       trait: (type_path
         (type_path_segment
           (identifier)))
@@ -150,8 +149,9 @@ impl <'a + A>::B {}
   (item
     (inherent_impl
       (generic_params
-        (type_param
-          name: (identifier)))
+        (generic_param
+          (type_param
+            name: (identifier))))
       type: (type_path
         (type_path_segment
           (identifier)))))
@@ -170,9 +170,10 @@ impl <'a + A>::B {}
   (item
     (inherent_impl
       (generic_params
-        (lifetime_param
-          name: (lifetime_token
-            (identifier_text))))
+        (generic_param
+          (lifetime_param
+            name: (lifetime_token
+              (identifier_text)))))
       type: (type_path
         (type_path_segment
           (identifier)))))
@@ -309,14 +310,13 @@ fn free(self: Box<Self>);
     (function
       name: (identifier)
       (function_parameters
-        (function_param
-          (self_param
-            type: (type_path
-              (type_path_segment
-                (identifier)
-                (generic_args
-                  (type_path
-                    (type_path_segment)))))))))))
+        (self_param
+          type: (type_path
+            (type_path_segment
+              (identifier)
+              (generic_args
+                (type_path
+                  (type_path_segment))))))))))
 
 ==================
 An inactive impl method still needs a body or a semicolon
@@ -362,6 +362,15 @@ fn f(x: T, self);
 
 
 ==================
+A borrowed receiver with a type cannot follow an ordinary parameter
+:error
+==================
+fn f(x: T, &self: T) {}
+---
+
+
+
+==================
 A parameter that starts like a receiver cannot be a pattern
 :error
 ==================
@@ -386,8 +395,40 @@ impl S { fn f(&self:) {} }
         (function
           name: (identifier)
           (function_parameters
+            (self_param))
+          body: (block_expression))))))
+
+==================
+A receiver and a parameter each own their attributes in the parameter list
+==================
+impl S { fn f(#[a] &self, #[b] x: u8) {} }
+---
+
+(crate
+  (item
+    (inherent_impl
+      type: (type_path
+        (type_path_segment
+          (identifier)))
+      (associated_item
+        (function
+          name: (identifier)
+          (function_parameters
+            (self_param
+              (outer_attribute
+                (attr
+                  path: (simple_path
+                    (identifier)))))
             (function_param
-              (self_param)))
+              (outer_attribute
+                (attr
+                  path: (simple_path
+                    (identifier))))
+              pattern: (identifier_pattern
+                name: (identifier))
+              type: (type_path
+                (type_path_segment
+                  (identifier)))))
           body: (block_expression))))))
 
 ==================
@@ -413,9 +454,8 @@ trait T { fn f(self: !) {} }
         (function
           name: (identifier)
           (function_parameters
-            (function_param
-              (self_param
-                type: (never_type))))
+            (self_param
+              type: (never_type)))
           body: (block_expression))))))
 
 ==================
@@ -449,14 +489,12 @@ impl S { async safe fn f(&self) {} }
         (function
           name: (identifier)
           (function_parameters
-            (function_param
-              (self_param)))))
+            (self_param))))
       (associated_item
         (function
           name: (identifier)
           (function_parameters
-            (function_param
-              (self_param)))
+            (self_param))
           body: (block_expression)))))
   (item
     (trait_impl
@@ -470,8 +508,7 @@ impl S { async safe fn f(&self) {} }
         (function
           name: (identifier)
           (function_parameters
-            (function_param
-              (self_param)))
+            (self_param))
           body: (block_expression)))))
   (item
     (inherent_impl
@@ -482,8 +519,7 @@ impl S { async safe fn f(&self) {} }
         (function
           name: (identifier)
           (function_parameters
-            (function_param
-              (self_param)))
+            (self_param))
           body: (block_expression))))))
 
 ==================
@@ -778,8 +814,7 @@ trait T { fn f(&self, mut n: u8); fn g((x, y): (u8, u8)) {} }
         (function
           name: (identifier)
           (function_parameters
-            (function_param
-              (self_param))
+            (self_param)
             (function_param
               pattern: (identifier_pattern
                 name: (identifier))
@@ -917,8 +952,9 @@ fn f<T>() where <T>::U: Copy {}
     (function
       name: (identifier)
       (generic_params
-        (type_param
-          name: (identifier)))
+        (generic_param
+          (type_param
+            name: (identifier))))
       (function_parameters)
       (where_clause
         (where_predicate

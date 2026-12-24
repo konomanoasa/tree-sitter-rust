@@ -12,13 +12,6 @@
       _ @variable)
   ])
 
-(extern_crate
-  [
-    (identifier) @variable
-    (raw_identifier
-      _ @variable)
-  ])
-
 (identifier_pattern
   [
     (identifier) @variable
@@ -298,6 +291,9 @@
 (function
   "->" @operator)
 
+(generic_args
+  "->" @operator)
+
 (function_param
   "..." @operator)
 
@@ -371,6 +367,9 @@
 (struct_base
   ".." @operator)
 
+(struct_pattern_et_cetera
+  ".." @operator)
+
 (trait_bound
   "?" @operator)
 
@@ -385,12 +384,6 @@
 
 (type_param
   "=" @operator)
-
-(type_path_fn
-  "->" @operator)
-
-(use_tree
-  "*" @operator)
 
 (inner_attribute
   "#" @punctuation.special)
@@ -528,8 +521,8 @@
     "~"
   ] @punctuation.delimiter)
 
-(as_clause
-  "as" @keyword)
+(constant_item
+  "const" @keyword)
 
 (for_lifetimes
   "for" @keyword)
@@ -552,11 +545,17 @@
 (qualified_path_type
   "as" @keyword)
 
+(static_item
+  "static" @keyword)
+
 (trait_impl
   [
     "for"
     "impl"
   ] @keyword)
+
+(use_bound
+  "use" @keyword)
 
 (visibility
   "in" @keyword)
@@ -589,9 +588,6 @@
   "const" @keyword.modifier)
 
 (const_param
-  "const" @keyword.modifier)
-
-(constant_item
   "const" @keyword.modifier)
 
 (extern_block
@@ -636,7 +632,6 @@
   [
     "mut"
     "safe"
-    "static"
     "unsafe"
   ] @keyword.modifier)
 
@@ -726,11 +721,11 @@
 (return_expression
   "return" @keyword.return)
 
+(as_clause
+  "as" @keyword.import)
+
 (module
   "mod" @keyword.import)
-
-(use_bound
-  "use" @keyword.import)
 
 (use_declaration
   "use" @keyword.import)
@@ -738,9 +733,6 @@
 (macro_rules_definition
   "macro_rules" @keyword.directive.define)
 
-(associated_type_binding
-  "Self" @type.builtin)
-
 (path_expr_segment
   "Self" @type.builtin)
 
@@ -753,51 +745,39 @@
 (use_bound
   "Self" @type.builtin)
 
-(associated_type_binding
-  "self" @variable.builtin)
-
 (extern_crate
-  "self" @variable.builtin)
-
-(path_expr_segment
-  "self" @variable.builtin)
-
-(simple_path
-  "self" @variable.builtin)
-
-(type_path_segment
-  "self" @variable.builtin)
-
-(visibility
-  "self" @variable.builtin)
-
-(associated_type_binding
-  [
-    "crate"
-    "super"
-  ] @module.builtin)
+  "self" @module.builtin)
 
 (path_expr_segment
   [
     "crate"
+    "self"
     "super"
   ] @module.builtin)
+
+(path_in_expression
+  .
+  (path_expr_segment
+    "self" @variable.builtin) .)
 
 (simple_path
   [
     "crate"
+    "self"
     "super"
   ] @module.builtin)
 
 (type_path_segment
   [
     "crate"
+    "self"
     "super"
   ] @module.builtin)
 
 (visibility
   [
     "crate"
+    "self"
     "super"
   ] @module.builtin)
 
@@ -815,6 +795,9 @@
 
 (underscore_expression
   "_" @character.special)
+
+(use_tree
+  "*" @character.special)
 
 (wildcard_pattern
   "_" @character.special)
@@ -864,12 +847,33 @@
 (never_type
   "!" @type.builtin)
 
+(extern_crate
+  [
+    (identifier) @module
+    (raw_identifier
+      _ @module)
+    (as_clause
+      [
+        (identifier) @module
+        (raw_identifier
+          _ @module)
+      ])
+  ])
+
 (module
   name: [
     (identifier) @module
     (raw_identifier
       _ @module)
   ])
+
+(visibility
+  (simple_path
+    [
+      (identifier) @module
+      (raw_identifier
+        _ @module)
+    ]))
 
 (struct_item
   name: [
@@ -959,11 +963,21 @@
 
 (associated_type_binding
   .
-  [
-    (identifier) @type
-    (raw_identifier
-      _ @type)
-  ])
+  (type_path_segment
+    [
+      (identifier) @type
+      (raw_identifier
+        _ @type)
+    ]))
+
+(associated_type_bounds
+  .
+  (type_path_segment
+    [
+      (identifier) @type
+      (raw_identifier
+        _ @type)
+    ]))
 
 (function
   name: [
@@ -980,8 +994,7 @@
         _ @function.method)
     ]
     (function_parameters
-      (function_param
-        (self_param)))))
+      (self_param))))
 
 (function_param
   pattern: (identifier_pattern
@@ -1119,10 +1132,8 @@
   ])
 
 (_
-  "$"
   name: [
     "Self"
-    "_"
     "abstract"
     "as"
     "async"
@@ -1142,7 +1153,6 @@
     "fn"
     "for"
     "gen"
-    (identifier)
     "if"
     "impl"
     "in"
@@ -1178,6 +1188,25 @@
 
 (_
   "$"
+  .
+  [
+    (line_comment)
+    (block_comment)
+  ]*
+  .
+  name: [
+    "_"
+    (identifier)
+  ] @variable.parameter)
+
+(_
+  "$"
+  .
+  [
+    (line_comment)
+    (block_comment)
+  ]*
+  .
   name: (raw_identifier
     _ @variable.parameter))
 

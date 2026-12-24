@@ -123,10 +123,45 @@ macro_rules! m { ($x:r#tt $y:r#expr_2021) => {} }
         transcriber: (macro_transcriber)))))
 
 ==================
+A raw fragment specifier can touch a pound sign or a quote
+==================
+macro_rules! m { ($x:r#tt#$y:r#ty"a") => {} }
+---
+
+(crate
+  (item
+    (macro_rules_definition
+      name: (identifier)
+      (macro_rule
+        matcher: (macro_matcher
+          (macro_binding
+            name: (identifier)
+            fragment: (macro_frag_spec
+              (raw_identifier
+                (identifier_text))))
+          (macro_binding
+            name: (identifier)
+            fragment: (macro_frag_spec
+              (raw_identifier
+                (identifier_text))))
+          (string_literal
+            (string_content)))
+        transcriber: (macro_transcriber)))))
+
+==================
 A raw fragment specifier must name a fragment
 :error
 ==================
 macro_rules! m { ($x:r#ttx) => {} }
+---
+
+
+
+==================
+A raw fragment specifier cannot continue with a supplementary character
+:error
+==================
+macro_rules! m { ($x:r#tt𝒜) => {} }
 ---
 
 

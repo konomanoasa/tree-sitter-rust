@@ -1,16 +1,9 @@
-#include "tree_sitter/parser.h"
 #include "tokens.h"
 #include "tree_sitter/alloc.h"
+#include "tree_sitter/parser.h"
 #include <string.h>
 
-enum AfterBrace {
-  BRACE_ENDS,
-  BRACE_IN_VALUE,
-  BRACE_BEFORE_ELSE,
-};
-
 typedef struct {
-  uint8_t after_brace;
   bool in_string;
   bool in_char;
   bool single_angle;
@@ -193,7 +186,7 @@ static bool word_start(TSLexer *lexer, Word *word) {
   return true;
 }
 
-// -1 means the scanner read a split surrogate pair past the word.
+// -1 marks a split surrogate pair consumed past the word.
 static int32_t read_word(TSLexer *lexer, Word *word) {
   for (;;) {
     int32_t c = lexer->lookahead;
@@ -573,58 +566,6 @@ static int repetition_open(TSLexer *lexer) {
   return -1;
 }
 
-static int
-nested_tree_start(TSLexer *lexer, int start_token, bool inside_enclosing_tree) {
-  int32_t parent_close = start_token == NESTED_IN_PAREN ? ')'
-    : start_token == NESTED_IN_BRACKET                  ? ']'
-                                                        : '}';
-  int32_t child_close = closing_delimiter(lexer->lookahead);
-  lexer->mark_end(lexer);
-  if (inside_enclosing_tree && child_close == parent_close) return -1;
-  advance(lexer);
-  size_t parent_count = 1;
-  size_t inner_depth = 0;
-  bool child_has_group = false;
-  while (!lexer->eof(lexer)) {
-    int32_t c = lexer->lookahead;
-    int32_t close = closing_delimiter(c);
-    if (close) {
-      if (child_close == parent_close) {
-        ++parent_count;
-        child_close = close;
-        child_has_group = false;
-      } else {
-        ++inner_depth;
-        child_has_group = true;
-      }
-    } else if (is_closer(c)) {
-      if (inner_depth) --inner_depth;
-      else if (c == child_close) {
-        if (--parent_count == 0) return start_token;
-        child_close = parent_close;
-      } else {
-        if (c != parent_close) return start_token;
-        advance(lexer);
-        if (!skip_trivia(lexer) || !take(lexer, child_close))
-          return start_token;
-        if (inside_enclosing_tree) return -1;
-        bool keep_enclosing = parent_count > 1 && !child_has_group;
-        while (--parent_count)
-          if (!skip_trivia(lexer) || !take(lexer, parent_close))
-            return start_token;
-        if (skip_trivia(lexer) && lexer->lookahead == parent_close)
-          return start_token;
-        return keep_enclosing ? ENCLOSING_TREE_START : -1;
-      }
-    } else {
-      if (!skip_tree_atom(lexer)) return start_token;
-      continue;
-    }
-    advance(lexer);
-  }
-  return start_token;
-}
-
 static bool digits(TSLexer *lexer, int base) {
   bool any = false;
   while (lexer->lookahead == '_' || digit_value(lexer->lookahead) < base) {
@@ -682,28 +623,8 @@ static bool prefix_delimiter(int32_t c) {
   return c == '#' || c == '\'' || c == '"';
 }
 
-static bool else_word(const Word *word, int32_t next) {
-  return !strcmp(word->text, "else") && !prefix_delimiter(next);
-}
-
-static uint8_t after_brace(TSLexer *lexer) {
-  if (!skip_trivia(lexer)) return BRACE_ENDS;
-  int32_t c = lexer->lookahead;
-  if (c == '?' || (take(lexer, '.') && lexer->lookahead != '.'))
-    return BRACE_IN_VALUE;
-  if (c != 'e') return BRACE_ENDS;
-  Word word = {0};
-  return else_word(&word, read_word(lexer, &word)) ? BRACE_BEFORE_ELSE
-                                                   : BRACE_ENDS;
-}
-
-static int word_token(
-  const Scanner *state,
-  TSLexer *lexer,
-  const bool *valid,
-  const Word *word,
-  int32_t next
-) {
+static int
+word_token(TSLexer *lexer, const bool *valid, const Word *word, int32_t next) {
   const bool recovering = valid[ERROR_SENTINEL];
   int raw = raw_start(word->text);
   if (raw >= 0 && (next == '"' || next == '#'))
@@ -721,34 +642,23 @@ static int word_token(
   }
   if (!strcmp(word->text, "break") && valid[BREAK_BEFORE_BODY] && !recovering)
     return next >= 0 && before_block(lexer) ? BREAK_BEFORE_BODY : -1;
-  if (
-    valid[LET_ELSE] &&
-    state->after_brace != BRACE_BEFORE_ELSE &&
-    else_word(word, next)
-  )
-    return LET_ELSE;
   return word->supplementary && valid[SPLIT_WORD] ? SPLIT_WORD : -1;
 }
 
-static bool joins(int kind, int32_t c) {
-  switch (kind) {
-    case LESS_THAN:
-      return c == '=' || c == '<' || c == '-';
-    case RANGE_DOTS_END:
-      return c == '=' || c == '.';
-    case EQUALS:
-      return c == '=' || c == '>';
-    case POUND:
-      return c == '#' || c == '"';
-    default:
-      return c == '=';
-  }
+static int symbol_end(TSLexer *lexer, const bool *valid) {
+  int32_t c = lexer->lookahead;
+  if (valid[RANGE_DOTS_END]) return c == '=' || c == '.' ? -1 : RANGE_DOTS_END;
+  if (valid[COLON_END]) return c == ':' ? -1 : COLON_END;
+  if (valid[BANG_END]) return c == '=' ? -1 : BANG_END;
+  if (valid[POUND_END]) return c == '#' || c == '"' ? -1 : POUND_END;
+  return PASS;
 }
 
-static int single(TSLexer *lexer, int kind) {
+static int less_than(TSLexer *lexer) {
   advance(lexer);
   lexer->mark_end(lexer);
-  return joins(kind, lexer->lookahead) ? -1 : kind;
+  int32_t c = lexer->lookahead;
+  return c == '=' || c == '<' || c == '-' ? -1 : LESS_THAN;
 }
 
 static int greater_than(Scanner *state, TSLexer *lexer, const bool *valid) {
@@ -763,7 +673,8 @@ static int greater_than(Scanner *state, TSLexer *lexer, const bool *valid) {
   bool split = kind != GREATER_THAN && !valid[kind] && valid[GREATER_THAN];
   state->single_angle = split && kind == SHIFT_RIGHT;
   if (!split) return marked(lexer, kind);
-  return kind == GREATER_EQUAL && joins(EQUALS, lexer->lookahead)
+  return kind == GREATER_EQUAL &&
+      (lexer->lookahead == '=' || lexer->lookahead == '>')
     ? -1
     : GREATER_THAN;
 }
@@ -854,43 +765,41 @@ static int literal_tail(TSLexer *lexer, const bool *valid) {
   return suffix_kind(suffix.text, valid);
 }
 
-static int macro_end(const Scanner *state, const bool *valid) {
-  if (
-    valid[MACRO_VALUE_END] &&
-    (!valid[MACRO_ITEM_END] || state->after_brace == BRACE_IN_VALUE)
-  )
-    return MACRO_VALUE_END;
-  return valid[MACRO_ITEM_END] ? MACRO_ITEM_END : PASS;
+static int macro_end(TSLexer *lexer, const bool *valid) {
+  if (!valid[MACRO_VALUE_END]) return MACRO_ITEM_END;
+  if (!valid[MACRO_ITEM_END]) return MACRO_VALUE_END;
+  if (!skip_trivia(lexer)) return MACRO_ITEM_END;
+  bool continues =
+    lexer->lookahead == '?' || (take(lexer, '.') && lexer->lookahead != '.');
+  return continues ? MACRO_VALUE_END : MACRO_ITEM_END;
 }
 
 static int path_separator(TSLexer *lexer, const bool *valid) {
-  advance(lexer);
+  if (!take(lexer, ':')) return -1;
   lexer->mark_end(lexer);
   return valid[MACRO_PATH_SEPARATOR] && macro_path_tail(lexer)
     ? MACRO_PATH_SEPARATOR
     : -1;
 }
 
-static int
-path_end(const Scanner *state, TSLexer *lexer, const bool *valid, int end) {
+static int path_end(TSLexer *lexer, const bool *valid, int end) {
   while (whitespace(lexer->lookahead)) lexer->advance(lexer, true);
   bool commented = lexer->lookahead == '/';
   if (!skip_trivia(lexer)) return end;
   int32_t c = lexer->lookahead;
-  // Only `dyn` and `impl` can still take a bound here.
   if (valid[RAW_IDENTIFIER]) {
-    if (c == '?' || c == '\'') return commented ? -1 : PASS;
+    if (c == '?' || c == '\'' || c == '(') return commented ? -1 : PASS;
     if (xid_kind(c) == 2 || high_surrogate(c)) {
       Word word = {.mark = MARK_SPLIT};
       if (!word_start(lexer, &word)) return end;
       int32_t next = read_word(lexer, &word);
       if (!starts_bound(word.text)) return end;
-      return commented ? -1 : word_token(state, lexer, valid, &word, next);
+      return commented ? -1 : word_token(lexer, valid, &word, next);
     }
   }
   switch (c) {
     case '(':
-      return -1;
+      return end == TYPE_BOUND_END && !valid[GENERIC_ARGS_START] ? end : -1;
     case ':':
       advance(lexer);
       if (lexer->lookahead != ':') return end;
@@ -1016,19 +925,23 @@ static int block_part(TSLexer *lexer) {
   return -1;
 }
 
-static int lookahead_marker(Scanner *state, TSLexer *lexer, const bool *valid) {
+static int lookahead_marker(TSLexer *lexer, const bool *valid) {
   lexer->mark_end(lexer);
-  if (valid[RANGE_DOTS_END])
-    return joins(RANGE_DOTS_END, lexer->lookahead) ? -1 : RANGE_DOTS_END;
+  if (valid[BRACE_END]) return BRACE_END;
+  int kind = symbol_end(lexer, valid);
+  if (kind != PASS) return kind;
+  if (valid[MACRO_VALUE_END] || valid[MACRO_ITEM_END])
+    return macro_end(lexer, valid);
   if (valid[FILE_START] || valid[SHEBANG_START])
     return is_shebang(lexer) ? SHEBANG_START : FILE_START;
   if (valid[SHEBANG_LINE])
     return take(lexer, '#') && take(lexer, '!') ? marked(lexer, SHEBANG_LINE)
                                                 : -1;
-  if (valid[TYPE_BOUND_END])
-    return path_end(state, lexer, valid, TYPE_BOUND_END);
-  if (valid[VALUE_PATH_END])
-    return path_end(state, lexer, valid, VALUE_PATH_END);
+  if (valid[TYPE_BOUND_END]) return path_end(lexer, valid, TYPE_BOUND_END);
+  if (valid[CLOSED_BOUND_END])
+    return skip_trivia(lexer) && lexer->lookahead == '+' ? -1
+                                                         : CLOSED_BOUND_END;
+  if (valid[VALUE_PATH_END]) return path_end(lexer, valid, VALUE_PATH_END);
   if (valid[VALUE_RANGE_END_START])
     return range_end(lexer, valid, VALUE_RANGE_END_START);
   if (valid[RANGE_END_START]) return range_end(lexer, valid, RANGE_END_START);
@@ -1038,10 +951,9 @@ static int lookahead_marker(Scanner *state, TSLexer *lexer, const bool *valid) {
     valid[JUMP_ANGLE_END] ||
     valid[NON_GENERIC_HEAD]
   ) {
-    state->after_brace = BRACE_ENDS;
     int32_t c = lexer->lookahead;
     if (prefix_delimiter(c) || xid_kind(c)) return -1;
-    int kind = keyword_end(lexer, valid);
+    kind = keyword_end(lexer, valid);
     return high_surrogate(c) && xid_kind(take_scalar(lexer)) ? -1 : kind;
   }
   return PASS;
@@ -1052,13 +964,7 @@ static int syntax_token(TSLexer *lexer, const bool *valid) {
   if (valid[CONDITION_END] && (c == '}' || lexer->eof(lexer)))
     return marked(lexer, CONDITION_END);
   if (valid[REPETITION_OPEN] && c == '(') return repetition_open(lexer);
-  if (!closing_delimiter(c)) return PASS;
-  int nested = valid[NESTED_IN_PAREN] ? NESTED_IN_PAREN
-    : valid[NESTED_IN_BRACKET]        ? NESTED_IN_BRACKET
-                                      : NESTED_IN_BRACE;
-  return valid[nested]
-    ? nested_tree_start(lexer, nested, !valid[ENCLOSING_TREE_START])
-    : PASS;
+  return PASS;
 }
 
 static int tuple_index(TSLexer *lexer) {
@@ -1090,33 +996,19 @@ static int source_token(Scanner *state, TSLexer *lexer, const bool *valid) {
   int32_t c = lexer->lookahead;
   switch (c) {
     case '<':
-      if (recovering || !valid[GENERIC_ARGS_START])
-        return single(lexer, LESS_THAN);
+      if (recovering || !valid[GENERIC_ARGS_START]) return less_than(lexer);
       lexer->mark_end(lexer);
       return generic_angle(lexer) ? GENERIC_ARGS_START : -1;
     case '>':
       return greater_than(state, lexer, valid);
-    case '=':
-      return single(lexer, EQUALS);
-    case '#':
-      return single(lexer, POUND);
-    case '!':
-      return recovering ? -1 : single(lexer, BANG);
     case ':':
       advance(lexer);
-      if (lexer->lookahead != ':') return marked(lexer, COLON);
       return recovering ? -1 : path_separator(lexer, valid);
     case '/': {
       advance(lexer);
       int kind = after_slash(lexer, true);
       return kind == SLASH ? marked(lexer, kind) : kind;
     }
-    case '}':
-      if (recovering || !valid[RBRACE]) return -1;
-      advance(lexer);
-      lexer->mark_end(lexer);
-      state->after_brace = after_brace(lexer);
-      return RBRACE;
     case '\'':
       return apostrophe(lexer, valid);
     case '"':
@@ -1129,7 +1021,7 @@ static int source_token(Scanner *state, TSLexer *lexer, const bool *valid) {
         Word word = {.mark = MARK_ALL};
         if (!word_start(lexer, &word)) return -1;
         int32_t next = read_word(lexer, &word);
-        return word_token(state, lexer, valid, &word, next);
+        return word_token(lexer, valid, &word, next);
       }
       if (valid[INTEGER_DIGITS]) return number(lexer, false);
       return valid[TUPLE_INDEX] ? tuple_index(lexer)
@@ -1147,10 +1039,9 @@ unsigned
 tree_sitter_rust_external_scanner_serialize(void *payload, char *buffer) {
   const Scanner *state = payload;
   if (!state) return 0;
-  buffer[0] = (char)(state->after_brace |
-    (state->in_string << 2) |
-    (state->in_char << 3) |
-    (state->single_angle << 4));
+  buffer[0] = (char)(state->in_string |
+    (state->in_char << 1) |
+    (state->single_angle << 2));
   buffer[1] = (char)state->raw_hashes;
   return state->raw_hashes ? 2 : buffer[0] != 0;
 }
@@ -1164,10 +1055,9 @@ void tree_sitter_rust_external_scanner_deserialize(
   memset(state, 0, sizeof(*state));
   if (!length) return;
   unsigned char flags = (unsigned char)buffer[0];
-  state->after_brace = flags & 3;
-  state->in_string = flags & 4;
-  state->in_char = flags & 8;
-  state->single_angle = flags & 16;
+  state->in_string = flags & 1;
+  state->in_char = flags & 2;
+  state->single_angle = flags & 4;
   if (length > 1) state->raw_hashes = (uint8_t)buffer[1];
 }
 
@@ -1200,10 +1090,9 @@ bool tree_sitter_rust_external_scanner_scan(
       );
     if (valid[BLOCK_END]) return emit_marked(lexer, valid, block_part(lexer));
     kind = quoted_part(state, lexer, valid);
-    if (kind == PASS) kind = macro_end(state, valid);
     if (kind != PASS) return emit(lexer, valid, kind);
     kind = literal_tail(lexer, valid);
-    if (kind == PASS) kind = lookahead_marker(state, lexer, valid);
+    if (kind == PASS) kind = lookahead_marker(lexer, valid);
     if (kind != PASS) return emit_marked(lexer, valid, kind);
   }
   while (whitespace(lexer->lookahead)) lexer->advance(lexer, true);
@@ -1212,10 +1101,6 @@ bool tree_sitter_rust_external_scanner_scan(
   kind = source_token(state, lexer, valid);
   if (!emit_marked(lexer, valid, kind)) return false;
   switch (kind) {
-    case LINE_COMMENT:
-    case BLOCK_COMMENT:
-    case RBRACE:
-      return true;
     case STRING_START:
     case BYTE_STRING_START:
     case C_STRING_START:
@@ -1228,6 +1113,5 @@ bool tree_sitter_rust_external_scanner_scan(
     default:
       break;
   }
-  state->after_brace = BRACE_ENDS;
   return true;
 }

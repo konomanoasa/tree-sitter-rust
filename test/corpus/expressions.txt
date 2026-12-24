@@ -491,6 +491,65 @@ fn f() { let x = 1; x }
               (identifier))))))))
 
 ==================
+An outer attribute cannot precede an arithmetic expression that starts with a unary operator
+:error
+==================
+fn f() { a(#[b] -x + y); }
+---
+
+
+
+==================
+An outer attribute cannot precede a cast that starts with a unary operator
+:error
+==================
+fn f() { #[b] &x as T; }
+---
+
+
+
+==================
+An attributed unary expression ends before the comma that follows it
+==================
+fn f() { a(#[b] -x, #[c] &..y); }
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (expression_statement
+          (call_expression
+            function: (path_expression
+              (path_in_expression
+                (path_expr_segment
+                  (identifier))))
+            (call_arguments
+              (attributed_expression
+                (outer_attribute
+                  (attr
+                    path: (simple_path
+                      (identifier))))
+                (negation_expression
+                  value: (path_expression
+                    (path_in_expression
+                      (path_expr_segment
+                        (identifier))))))
+              (attributed_expression
+                (outer_attribute
+                  (attr
+                    path: (simple_path
+                      (identifier))))
+                (borrow_expression
+                  value: (range_expression
+                    end: (path_expression
+                      (path_in_expression
+                        (path_expr_segment
+                          (identifier))))))))))))))
+
+==================
 Attribute-bearing blocks can be consecutive expression statements
 ==================
 fn f() { #[a] {} #[b] {} }
@@ -522,15 +581,6 @@ An expression statement before a let needs a semicolon
 :error
 ==================
 fn f() { f() let x = 1; }
----
-
-
-
-==================
-Let-else checks the last token of a compound initializer across a comment
-:error
-==================
-fn f() { let x = a + S{} /* gap */ else { return }; }
 ---
 
 
@@ -579,7 +629,7 @@ fn f(){f::(u8) -> a::b(x); <T>::g::(u8) -> F<T>?; y.h::(u8) -> u8()(1);}
             (path_in_expression
               (path_expr_segment
                 (identifier)
-                (type_path_fn
+                (generic_args
                   (type_path
                     (type_path_segment
                       (identifier)))
@@ -588,7 +638,7 @@ fn f(){f::(u8) -> a::b(x); <T>::g::(u8) -> F<T>?; y.h::(u8) -> u8()(1);}
                       (identifier))
                     (type_path_segment
                       (identifier)
-                      (type_path_fn
+                      (generic_args
                         (type_path
                           (type_path_segment
                             (identifier)))))))))))
@@ -602,7 +652,7 @@ fn f(){f::(u8) -> a::b(x); <T>::g::(u8) -> F<T>?; y.h::(u8) -> u8()(1);}
                       (identifier))))
                 (path_expr_segment
                   (identifier)
-                  (type_path_fn
+                  (generic_args
                     (type_path
                       (type_path_segment
                         (identifier)))
@@ -621,18 +671,146 @@ fn f(){f::(u8) -> a::b(x); <T>::g::(u8) -> F<T>?; y.h::(u8) -> u8()(1);}
                   (identifier))))
             method: (path_expr_segment
               (identifier)
-              (type_path_fn
+              (generic_args
                 (type_path
                   (type_path_segment
                     (identifier)))
                 (type_path
                   (type_path_segment
                     (identifier)
-                    (type_path_fn)))))
+                    (generic_args)))))
             (call_arguments
               (literal_expression
                 (integer_literal
                   integer: (number_digits))))))))))
+
+==================
+Call arguments follow a return type whose last bound is already complete
+==================
+fn f() {
+    a::() -> dyn B<u8>(x);
+    a::() -> &impl C() -> dyn (D)(x);
+    y.a::() -> dyn 'b(x);
+}
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (expression_statement
+          (call_expression
+            function: (path_expression
+              (path_in_expression
+                (path_expr_segment
+                  (identifier)
+                  (generic_args
+                    (trait_object_type
+                      (trait_bound
+                        (type_path
+                          (type_path_segment
+                            (identifier)
+                            (generic_args
+                              (type_path
+                                (type_path_segment
+                                  (identifier))))))))))))
+            (call_arguments
+              (path_expression
+                (path_in_expression
+                  (path_expr_segment
+                    (identifier)))))))
+        (expression_statement
+          (call_expression
+            function: (path_expression
+              (path_in_expression
+                (path_expr_segment
+                  (identifier)
+                  (generic_args
+                    (reference_type
+                      type: (impl_trait_type
+                        (trait_bound
+                          (type_path
+                            (type_path_segment
+                              (identifier)
+                              (generic_args
+                                (trait_object_type
+                                  (trait_bound
+                                    (type_path
+                                      (type_path_segment
+                                        (identifier)))))))))))))))
+            (call_arguments
+              (path_expression
+                (path_in_expression
+                  (path_expr_segment
+                    (identifier)))))))
+        (expression_statement
+          (method_call_expression
+            receiver: (path_expression
+              (path_in_expression
+                (path_expr_segment
+                  (identifier))))
+            method: (path_expr_segment
+              (identifier)
+              (generic_args
+                (trait_object_type
+                  (bounds
+                    (lifetime_token
+                      (identifier_text))))))
+            (call_arguments
+              (path_expression
+                (path_in_expression
+                  (path_expr_segment
+                    (identifier)))))))))))
+
+==================
+A path takes the segment behind a return type whose bound cannot take one
+==================
+fn f() {
+    a::() -> dyn (B)::c;
+    let a::() -> impl use<T>::d(x) = y;
+}
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (expression_statement
+          (path_expression
+            (path_in_expression
+              (path_expr_segment
+                (identifier)
+                (generic_args
+                  (trait_object_type
+                    (trait_bound
+                      (type_path
+                        (type_path_segment
+                          (identifier)))))))
+              (path_expr_segment
+                (identifier)))))
+        (let_statement
+          pattern: (tuple_struct_pattern
+            path: (path_in_expression
+              (path_expr_segment
+                (identifier)
+                (generic_args
+                  (impl_trait_type
+                    (bounds
+                      (use_bound
+                        (identifier))))))
+              (path_expr_segment
+                (identifier)))
+            (pattern
+              (identifier_pattern
+                name: (identifier))))
+          value: (path_expression
+            (path_in_expression
+              (path_expr_segment
+                (identifier)))))))))
 
 ==================
 A literal cannot be an argument of the type path that ends a path
@@ -760,6 +938,15 @@ Comparison requires parentheses around a nested comparison
 :error
 ==================
 fn f() { a < b < c }
+---
+
+
+
+==================
+A comparison with a cast full range cannot follow another comparison
+:error
+==================
+fn f(){a == b == .. as T;}
 ---
 
 
@@ -915,10 +1102,19 @@ fn f() { let true = x && y else { return }; }
 
 
 ==================
-A brace-delimited macro before let-else requires grouping
+A lazy boolean let-else initializer ending in a full range requires grouping
 :error
 ==================
-fn f() { let Some(x) = m!{} else { return }; }
+fn f() { let true = x && .. else { return }; }
+---
+
+
+
+==================
+A lazy boolean let-else initializer ending in a jump requires grouping
+:error
+==================
+fn f() { let true = x && return y else { return }; }
 ---
 
 
@@ -1444,6 +1640,28 @@ fn f(){
             value: (return_expression)))))))
 
 ==================
+A statement can start with a cast of the name macro_rules
+==================
+fn f(){macro_rules as u8;}
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (expression_statement
+          (type_cast_expression
+            value: (path_expression
+              (path_in_expression
+                (path_expr_segment
+                  (identifier))))
+            type: (type_path
+              (type_path_segment
+                (identifier)))))))))
+
+==================
 A cast takes an unlabeled continue as its value
 ==================
 fn f(){loop { let _ = continue as u8; }}
@@ -1551,13 +1769,14 @@ fn f(){for <T>::A in v {}}
           (loop_expression
             pattern: (pattern
               (path_pattern
-                (qualified_path_in_expression
-                  (qualified_path_type
-                    type: (type_path
-                      (type_path_segment
-                        (identifier))))
-                  (path_expr_segment
-                    (identifier)))))
+                (path_expression
+                  (qualified_path_in_expression
+                    (qualified_path_type
+                      type: (type_path
+                        (type_path_segment
+                          (identifier))))
+                    (path_expr_segment
+                      (identifier))))))
             iterator: (path_expression
               (path_in_expression
                 (path_expr_segment
@@ -1630,6 +1849,15 @@ A let condition cannot take a discard assignment ending in a range
 :error
 ==================
 fn f(){if let a = _ = b.. {}}
+---
+
+
+
+==================
+The value of a let condition cannot be a lazy or ending in a comparison with a range
+:error
+==================
+fn f(){if let _ = a || .. == b {}}
 ---
 
 
@@ -1776,6 +2004,15 @@ A cast in a closure cannot leave a question mark for the closure
 :error
 ==================
 fn f(){|| x as T?;}
+---
+
+
+
+==================
+A cast in a closure cannot leave a field access for the closure
+:error
+==================
+fn f(){|| x as T.y;}
 ---
 
 
@@ -1949,7 +2186,7 @@ fn f(){match x { _ if y as fn() -> u8 => z, _ if y as (fn()) => z, _ if y as Fn(
                   type: (type_path
                     (type_path_segment
                       (identifier)
-                      (type_path_fn
+                      (generic_args
                         (bare_function_type))))))
               value: (path_expression
                 (path_in_expression
@@ -2003,6 +2240,24 @@ A range with an inclusive end cannot take a compound assignment
 :error
 ==================
 fn f(){let _ = ..=a <<= 0;}
+---
+
+
+
+==================
+The end of a range cannot take a compound assignment ending in two ranges
+:error
+==================
+fn f(){.. a += .. ..;}
+---
+
+
+
+==================
+The end of a range cannot take a discard assignment ending in a range
+:error
+==================
+fn f(){.. _ = ..;}
 ---
 
 
@@ -2222,16 +2477,17 @@ fn f(){for <T as U>::A in v {}}
           (loop_expression
             pattern: (pattern
               (path_pattern
-                (qualified_path_in_expression
-                  (qualified_path_type
-                    type: (type_path
-                      (type_path_segment
-                        (identifier)))
-                    (type_path
-                      (type_path_segment
-                        (identifier))))
-                  (path_expr_segment
-                    (identifier)))))
+                (path_expression
+                  (qualified_path_in_expression
+                    (qualified_path_type
+                      type: (type_path
+                        (type_path_segment
+                          (identifier)))
+                      (type_path
+                        (type_path_segment
+                          (identifier))))
+                    (path_expr_segment
+                      (identifier))))))
             iterator: (path_expression
               (path_in_expression
                 (path_expr_segment

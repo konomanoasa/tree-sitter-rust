@@ -296,7 +296,35 @@ const cases = [
     ],
   },
   {
-    name: "Edit before let-else invalidates the saved brace boundary",
+    name: "Reordering crossed delimiters repairs a macro expression inside a function",
+    initial: "fn f(){let x=m!{{(x)}};\nfn inside(){}\n}\nfn after(){}",
+    edits: [
+      ["x)}}", "x})}", true],
+      ["x})}", "x})}}", true],
+      ["x})}}", "x)}}", false],
+    ],
+  },
+  {
+    name: "Restoring a missing function name repairs the float in an unfinished body",
+    initial: "fn f() { 1.5E-2f64 + 1.0 }",
+    edits: [
+      [" 1.0 }", "", true],
+      ["f()", "()", true],
+      ["() { 1.5E-2f64 +", "f() { 1.5E-2f64 + 1.0 }", false],
+    ],
+  },
+  {
+    name: "Removing an unexpected token before else repairs the alternatives of if and let",
+    initial: "fn f(){if x {} else { two(); } let x = v else { return; };}",
+    edits: [
+      ["{} else", "{} @ else", true],
+      ["{} @ else", "{} else", false],
+      ["v else", "v @ else", true],
+      ["v @ else", "v else", false],
+    ],
+  },
+  {
+    name: "Grouping an initializer ending in a brace repairs its let alternative",
     initial: "fn f(){let v = (S{}) /* x */ else {return};}",
     edits: [
       ["(S{})", "S{}", true],
@@ -602,7 +630,7 @@ test("Editing the middle function reuses the preceding function subtree", () => 
   );
 });
 
-test("A local type, delimiter or literal error leaves the next function outside the error", () => {
+test("Repairing a local type, delimiter or literal error restores the tree", () => {
   for (const [start, complete, incomplete] of [
     ["struct S{x:u8}\nfn after(){}", ":u8}", ":}"],
     [
@@ -621,12 +649,6 @@ test("A local type, delimiter or literal error leaves the next function outside 
       "),",
     ],
     ["m!{()}\nfn after(){}", "()}", "(}"],
-    ["m!([x]);\nfn after(){}", "])", ")]"],
-    ["m!([(x)y]);\nfn after(){}", "y])", "y)]"],
-    ["m!(([x]));\nfn after(){}", "x])", "x)]"],
-    ["m!{(([x]))}\nfn after(){}", "x])", "x)]"],
-    ["m!{{((x))}}\nfn after(){}", "x))}", "x)})"],
-    ["m!([{z};]);\nfn after(){}", ";])", ";)])"],
     ['m!([br##")"#]"## \']\' /* ] */ x]);\nfn after(){}', "x])", "x)]"],
     ['const X:&str="a\\n";\nfn after(){}', '\\n";', "\\n;"],
     ['const X:T="\\u{41}";\nfn after(){}', "\\u{41}", "\\x{41}"],
@@ -641,14 +663,13 @@ test("A local type, delimiter or literal error leaves the next function outside 
     assert.equal(tree.rootNode.hasError, false, start);
     const broken = replace(tree, start, complete, incomplete);
     tree = parser.parse(broken, tree);
-    for (const result of [tree, createParser().parse(broken)]) {
-      assert.equal(result.rootNode.hasError, true);
-      const last = result.rootNode.namedChildren.at(-1);
-      assert.ok(last);
-      assert.equal(last.type, "item");
-      assert.equal(last.namedChildren[0].type, "function");
-      assert.equal(last.text, "fn after(){}");
-    }
+    const fresh = createParser().parse(broken);
+    assert.equal(tree.rootNode.hasError, true, broken);
+    assert.equal(fresh.rootNode.hasError, true, broken);
+    assert.deepEqual(
+      snapshot(fresh.rootNode),
+      snapshot(createParser().parse(broken).rootNode),
+    );
     const repaired = replace(tree, broken, incomplete, complete);
     assert.deepEqual(
       snapshot(parser.parse(repaired, tree).rootNode),

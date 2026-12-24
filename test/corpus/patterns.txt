@@ -100,6 +100,31 @@ fn f() { let (Some(..), [head, tail @ ..], ..) = v; }
                 (identifier)))))))))
 
 ==================
+The dots that omit struct fields are distinct from a rest pattern
+==================
+fn f() { let S { a, .. } = v; }
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (let_statement
+          pattern: (struct_pattern
+            path: (path_in_expression
+              (path_expr_segment
+                (identifier)))
+            (struct_pattern_field
+              name: (identifier))
+            (struct_pattern_et_cetera))
+          value: (path_expression
+            (path_in_expression
+              (path_expr_segment
+                (identifier)))))))))
+
+==================
 A rest pattern needs an enclosing sequence
 :error
 ==================
@@ -204,6 +229,47 @@ fn f() { let [a @ 2..] = v; }
 ---
 
 
+
+==================
+A path pattern and the path bounds of a range hold path expressions
+==================
+fn f() { let (a::A, B..=<T>::C) = v; }
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (let_statement
+          pattern: (tuple_pattern
+            (pattern
+              (path_pattern
+                (path_expression
+                  (path_in_expression
+                    (path_expr_segment
+                      (identifier))
+                    (path_expr_segment
+                      (identifier))))))
+            (pattern
+              (range_pattern
+                (path_expression
+                  (path_in_expression
+                    (path_expr_segment
+                      (identifier))))
+                (path_expression
+                  (qualified_path_in_expression
+                    (qualified_path_type
+                      type: (type_path
+                        (type_path_segment
+                          (identifier))))
+                    (path_expr_segment
+                      (identifier)))))))
+          value: (path_expression
+            (path_in_expression
+              (path_expr_segment
+                (identifier)))))))))
 
 ==================
 A reference to a modern range needs parentheses
