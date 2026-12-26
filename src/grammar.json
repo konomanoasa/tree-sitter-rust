@@ -3908,7 +3908,7 @@
           "type": "ALIAS",
           "content": {
             "type": "SYMBOL",
-            "name": "_split_word"
+            "name": "_fn_name"
           },
           "named": true,
           "value": "identifier"
@@ -6105,7 +6105,12 @@
       "type": "SEQ",
       "members": [
         {
-          "type": "STRING",
+          "type": "ALIAS",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_type_open"
+          },
+          "named": false,
           "value": "("
         },
         {
@@ -6624,7 +6629,12 @@
       "type": "SEQ",
       "members": [
         {
-          "type": "STRING",
+          "type": "ALIAS",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_type_arrow"
+          },
+          "named": false,
           "value": "->"
         },
         {
@@ -6637,7 +6647,12 @@
       "type": "SEQ",
       "members": [
         {
-          "type": "STRING",
+          "type": "ALIAS",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_type_open"
+          },
+          "named": false,
           "value": "("
         },
         {
@@ -7399,7 +7414,12 @@
       "type": "SEQ",
       "members": [
         {
-          "type": "STRING",
+          "type": "ALIAS",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_type_open"
+          },
+          "named": false,
           "value": "("
         },
         {
@@ -7487,7 +7507,12 @@
       "type": "SEQ",
       "members": [
         {
-          "type": "STRING",
+          "type": "ALIAS",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_type_open"
+          },
+          "named": false,
           "value": "("
         },
         {
@@ -7894,17 +7919,13 @@
           ]
         },
         {
-          "type": "SEQ",
-          "members": [
-            {
-              "type": "STRING",
-              "value": "fn"
-            },
-            {
-              "type": "SYMBOL",
-              "name": "_word_end"
-            }
-          ]
+          "type": "ALIAS",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_bare_fn"
+          },
+          "named": false,
+          "value": "fn"
         },
         {
           "type": "SEQ",
@@ -40300,6 +40321,22 @@
     {
       "type": "SYMBOL",
       "name": "_repetition_open"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_bare_fn"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_fn_name"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_type_open"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_type_arrow"
     },
     {
       "type": "SYMBOL",

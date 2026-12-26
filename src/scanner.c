@@ -495,10 +495,26 @@ static bool skip_tree_atom(TSLexer *lexer) {
   return true;
 }
 
+static bool before_named_fn(TSLexer *lexer) {
+  return skip_trivia(lexer) &&
+    take(lexer, 'f') &&
+    take(lexer, 'n') &&
+    (whitespace(lexer->lookahead) || lexer->lookahead == '/') &&
+    skip_trivia(lexer) &&
+    xid_kind(peek_scalar(lexer)) == 2;
+}
+
 static bool generic_angle(TSLexer *lexer) {
   advance(lexer);
-  take(lexer, '<');
-  return lexer->lookahead != '=';
+  if (take(lexer, '<')) return lexer->lookahead != '=';
+  return lexer->lookahead != '=' && !before_named_fn(lexer);
+}
+
+static int type_arrow(TSLexer *lexer, int other) {
+  advance(lexer);
+  if (!take(lexer, '>')) return other;
+  lexer->mark_end(lexer);
+  return before_named_fn(lexer) ? -1 : TYPE_ARROW;
 }
 
 static bool opening_angle(TSLexer *lexer) {
@@ -549,13 +565,27 @@ static int repetition_open(TSLexer *lexer) {
   size_t depth = 0;
   while (!lexer->eof(lexer)) {
     int32_t c = lexer->lookahead;
-    if (take(lexer, '$')) {
+    // Scan direct children, but stop before rescanning deeper repetitions.
+    if (depth && take(lexer, '$')) {
       if (skip_trivia(lexer) && lexer->lookahead == '(') return REPETITION_OPEN;
       continue;
     }
     if (closing_delimiter(c)) ++depth;
     else if (is_closer(c)) {
-      if (!depth) return c == ')' ? REPETITION_OPEN : -1;
+      if (!depth) {
+        if (c != ')') return -1;
+        advance(lexer);
+        // A rule arrow introduces a group. A separator requires * or +.
+        if (
+          skip_trivia(lexer) &&
+          take(lexer, '=') &&
+          take(lexer, '>') &&
+          skip_trivia(lexer) &&
+          closing_delimiter(lexer->lookahead)
+        )
+          return -1;
+        return REPETITION_OPEN;
+      }
       --depth;
     } else {
       if (!skip_tree_atom(lexer)) return REPETITION_OPEN;
@@ -639,6 +669,18 @@ word_token(TSLexer *lexer, const bool *valid, const Word *word, int32_t next) {
   if (next == '\'' && !strcmp(word->text, "b")) {
     advance(lexer);
     return character_start(lexer, true);
+  }
+  if (valid[FN_NAME] && !recovering && word->supplementary) return FN_NAME;
+  if (next >= 0) {
+    if (valid[BARE_FN] && !strcmp(word->text, "fn"))
+      return skip_trivia(lexer) && lexer->lookahead == '(' ? BARE_FN : -1;
+    if (
+      recovering &&
+      !is_keyword(word->text) &&
+      skip_trivia(lexer) &&
+      lexer->lookahead == '('
+    )
+      return FN_NAME;
   }
   if (!strcmp(word->text, "break") && valid[BREAK_BEFORE_BODY] && !recovering)
     return next >= 0 && before_block(lexer) ? BREAK_BEFORE_BODY : -1;
@@ -799,7 +841,8 @@ static int path_end(TSLexer *lexer, const bool *valid, int end) {
   }
   switch (c) {
     case '(':
-      return end == TYPE_BOUND_END && !valid[GENERIC_ARGS_START] ? end : -1;
+      if (end == TYPE_BOUND_END && !valid[GENERIC_ARGS_START]) return end;
+      return commented ? -1 : PASS;
     case ':':
       advance(lexer);
       if (lexer->lookahead != ':') return end;
@@ -812,6 +855,7 @@ static int path_end(TSLexer *lexer, const bool *valid, int end) {
       advance(lexer);
       return lexer->lookahead == '=' ? end : -1;
     case '-':
+      if (!commented && valid[TYPE_ARROW]) return type_arrow(lexer, end);
       advance(lexer);
       return lexer->lookahead == '>' ? -1 : end;
     case '+':
@@ -963,6 +1007,8 @@ static int syntax_token(TSLexer *lexer, const bool *valid) {
   int32_t c = lexer->lookahead;
   if (valid[CONDITION_END] && (c == '}' || lexer->eof(lexer)))
     return marked(lexer, CONDITION_END);
+  if (valid[TYPE_ARROW] && c == '-') return type_arrow(lexer, -1);
+  if (valid[TYPE_OPEN] && take(lexer, '(')) return marked(lexer, TYPE_OPEN);
   if (valid[REPETITION_OPEN] && c == '(') return repetition_open(lexer);
   return PASS;
 }

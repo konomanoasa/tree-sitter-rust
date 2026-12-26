@@ -109,6 +109,16 @@ const cases = [
     ],
   },
   {
+    name: "A rule arrow and a repetition separator remain distinct across edits",
+    initial: "macro_rules! m { ($($i:ident) => +) => { $($i)=>* } }",
+    edits: [
+      [") => +)", ") /* gap */ => +)", false],
+      [") /* gap */ => +)", " /* gap */ => +)", true],
+      [" /* gap */ => +)", ") => +)", false],
+      [")=>*", ")=> /* gap */ *", false],
+    ],
+  },
+  {
     name: "Adjacent metavariables and nested groups preserve transcriber boundaries across edits",
     initial: "macro_rules! m { () => { fn f(x: &$t) { if $c $b } } }",
     edits: [
@@ -420,6 +430,36 @@ const cases = [
       ["1u8}", "1u8}.count_ones()", false],
       ["#![a] ", "", false],
       [".count_ones()", "", false],
+    ],
+  },
+  {
+    name: "Moving the closing brace changes a free function into a local item",
+    initial: "fn f() { run(); }\nfn after() {}",
+    edits: [
+      ["; }", ";", true],
+      ["after() {}", "after() {} }", false],
+    ],
+  },
+  {
+    name: "Moving the closing brace changes a free function into an associated item",
+    initial: "impl S { fn f() {} }\nfn after() {}",
+    edits: [
+      ["f() {} }", "f() {}", true],
+      ["after() {}", "after() {} }", false],
+    ],
+  },
+  {
+    name: "Function pointers and names keep their boundaries after edits beyond the keyword",
+    initial: "type A = Vec<fn /* gap */ (u8) -> fn()>; fn 𝒜() {}",
+    edits: [
+      ["(u8)", "call(u8)", true],
+      ["call(u8)", "(u8)", false],
+      ["fn()>", "fn /* result */ ()>", false],
+      ["/* result */ ()", "f()", true],
+      ["fn f()", "fnName", false],
+      ["fnName", "fn𝒜", false],
+      ["fn𝒜", "fn()", false],
+      ["fn 𝒜", "fn r#fn", false],
     ],
   },
   {

@@ -445,3 +445,26 @@ A delimited attribute input keeps nested token trees
             (identifier)))))
     (struct_item
       name: (identifier))))
+
+==================
+A doc attribute on a macro invocation retains its unexpanded input expression
+==================
+#[doc = concat!("x")] m!();
+---
+
+(crate
+  (item
+    (outer_attribute
+      (attr
+        path: (simple_path
+          (identifier))
+        input: (macro_invocation
+          path: (simple_path
+            (identifier))
+          tree: (delim_token_tree
+            (string_literal
+              (string_content))))))
+    (macro_invocation_semi
+      path: (simple_path
+        (identifier))
+      tree: (delim_token_tree))))

@@ -16,6 +16,7 @@ const pound = ($) => seq("#", $._pound_end);
 // _brace_end speeds up nested edits but must stay optional for missing-brace recovery.
 const rightBrace = ($) => seq("}", optional($._brace_end));
 const greaterThan = ($) => alias($._greater_than, ">");
+const typeOpen = ($) => alias($._type_open, "(");
 const oneBound = ($, word) =>
   prec.right(
     seq(
@@ -1260,7 +1261,7 @@ export default grammar({
     _function_name: ($) =>
       choice(
         alias($._word, $.identifier),
-        alias($._split_word, $.identifier),
+        alias($._fn_name, $.identifier),
         $.raw_identifier,
         ...weakIdentifiers($),
       ),
@@ -1471,7 +1472,7 @@ export default grammar({
     _prefixed_trait_bound: ($) =>
       seq(choice("?", $.for_lifetimes), $._trait_path),
     _trait_bound: ($) => choice($._trait_path, $._prefixed_trait_bound),
-    _grouped_bound: ($) => seq("(", $._trait_bound, ")"),
+    _grouped_bound: ($) => seq(typeOpen($), $._trait_bound, ")"),
     trait_bound: ($) => choice($._trait_bound, $._grouped_bound),
     _use_bound_head: ($) =>
       seq(
@@ -1512,8 +1513,9 @@ export default grammar({
         seq($._simple_path_segment, "::", functionArguments($)),
         seq($._simple_path_segment, optional("::"), $._path_generic_args),
       ),
-    _function_type_result: ($) => seq("->", $._type_no_bounds),
-    _function_generic_args_head: ($) => seq("(", commaList($._type)),
+    _function_type_result: ($) =>
+      seq(alias($._type_arrow, "->"), $._type_no_bounds),
+    _function_generic_args_head: ($) => seq(typeOpen($), commaList($._type)),
     function_generic_args: ($) =>
       seq(
         $._function_generic_args_head,
@@ -1576,9 +1578,9 @@ export default grammar({
         "]",
       ),
     _tuple_type_head: ($) =>
-      seq("(", optional(seq($._type, ",", commaList($._type)))),
+      seq(typeOpen($), optional(seq($._type, ",", commaList($._type)))),
     tuple_type: ($) => seq($._tuple_type_head, ")"),
-    parenthesized_type: ($) => seq("(", $._type, ")"),
+    parenthesized_type: ($) => seq(typeOpen($), $._type, ")"),
     never_type: ($) => bang($),
     inferred_type: ($) => keyword($, "_"),
     dyn_one_bound: ($) => oneBound($, "dyn"),
@@ -1610,7 +1612,7 @@ export default grammar({
       seq(
         optional(keyword($, "unsafe")),
         optional($._extern_qualifier),
-        keyword($, "fn"),
+        alias($._bare_fn, "fn"),
         parametersHead($, $.bare_function_param),
       ),
     bare_function_type: ($) =>

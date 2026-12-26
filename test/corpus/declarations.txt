@@ -640,6 +640,35 @@ fn f<'a, T>() -> impl Sized + use<T, 'a> {}
 
 
 ==================
+A parenthesized type can contain a single use bound
+==================
+type A<T> = (use<T>);
+---
+
+(crate
+  (item
+    (type_alias
+      name: (identifier)
+      (generic_params
+        (generic_param
+          (type_param
+            name: (identifier))))
+      type: (parenthesized_type
+        (trait_object_type
+          (bounds
+            (use_bound
+              (identifier))))))))
+
+==================
+A parenthesized use bound cannot start a bare trait object bound list
+:error
+==================
+type A<T> = (use<T>) + Send;
+---
+
+
+
+==================
 A use bound can supply a type argument or an associated type binding
 ==================
 type A = F<use<T>, Item = use<U>>;

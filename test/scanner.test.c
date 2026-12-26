@@ -194,6 +194,9 @@ static void repetition_open_keeps_lookahead_within_its_group(void) {
   } cases[] = {
     {"($name: $ty),*", true},
     {"([x] {y} /* ) */ \"]\")*", true},
+    {"($x:ident) /* gap */ => +", true},
+    {"($x:ident,*) /* gap */ => /* body */ {", false},
+    {"($($x),*;* }", false},
     {"($name: $ty,* } fn after(){}", false},
     {"($name: $ty", false},
   };
@@ -207,9 +210,9 @@ static void repetition_open_keeps_lookahead_within_its_group(void) {
     if (cases[i].accepted)
       assert(input.lexer.result_symbol == REPETITION_OPEN && input.marked == 1);
   }
-  Input nested = input_for("($ /* gap */ ($x)*)+");
+  Input nested = input_for("($($ /* gap */ ($x)*)+)*");
   assert(tree_sitter_rust_external_scanner_scan(NULL, &nested.lexer, valid));
-  assert(nested.marked == 1 && nested.position == strlen("($ /* gap */ "));
+  assert(nested.marked == 1 && nested.position == strlen("($($ /* gap */ "));
 }
 
 static void lookahead_stops_at_the_first_leaf(void) {
@@ -218,6 +221,10 @@ static void lookahead_stops_at_the_first_leaf(void) {
     int kind;
     size_t end;
   } cases[] = {
+    {"fn /* gap */ (u8)", BARE_FN, 2},
+    {"<fnName>", GENERIC_ARGS_START, 0},
+    {"-> fn /* gap */ ()", TYPE_ARROW, 2},
+    {"(T, U)", TYPE_OPEN, 1},
     {"123_4e1", FLOAT_DIGITS, 3},
     {"1_23u8", INTEGER_DIGITS, 1},
     {"//// plain", LINE_COMMENT, 2},
