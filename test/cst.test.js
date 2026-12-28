@@ -24,6 +24,31 @@ test("Node type metadata requires always present children and allows only one co
   }
 });
 
+test("Only adjacent ampersands share a borrow or reference pattern", () => {
+  const parser = createParser();
+  for (const [prefix, counts] of [
+    ["&&", [2]],
+    ["& &", [1, 1]],
+    ["&/*gap*/&", [1, 1]],
+    ["&&&", [2, 1]],
+    ["&&&&", [2, 2]],
+  ]) {
+    const source = `fn f(){let ${prefix}mut x = ${prefix}mut y;}`;
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    for (const kind of ["reference_pattern", "borrow_expression"]) {
+      const nodes = root.descendantsOfType(kind);
+      assert.deepEqual(
+        nodes.map(
+          (node) => node.children.filter((child) => child.type === "&").length,
+        ),
+        counts,
+        source,
+      );
+    }
+  }
+});
+
 test("Looking up a field finds only a direct child when an operand is a range without a start", () => {
   const parser = createParser();
   const names = new Set(

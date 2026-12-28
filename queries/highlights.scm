@@ -265,10 +265,7 @@
   "->" @operator)
 
 (borrow_expression
-  [
-    "&"
-    "&&"
-  ] @operator)
+  "&" @operator)
 
 (bounds
   "+" @operator)
@@ -347,10 +344,7 @@
   "*" @operator)
 
 (reference_pattern
-  [
-    "&"
-    "&&"
-  ] @operator)
+  "&" @operator)
 
 (reference_type
   "&" @operator)
@@ -760,6 +754,13 @@
   (path_expr_segment
     "self" @variable.builtin) .)
 
+(path_in_expression
+  .
+  "::"
+  .
+  (path_expr_segment
+    "self" @module.builtin))
+
 (simple_path
   [
     "crate"
@@ -839,10 +840,7 @@
   ] @punctuation.bracket)
 
 (closure_expression
-  [
-    "|"
-    "||"
-  ] @punctuation.bracket)
+  "|" @punctuation.bracket)
 
 (never_type
   "!" @type.builtin)
@@ -866,14 +864,6 @@
     (raw_identifier
       _ @module)
   ])
-
-(visibility
-  (simple_path
-    [
-      (identifier) @module
-      (raw_identifier
-        _ @module)
-    ]))
 
 (struct_item
   name: [
@@ -998,7 +988,6 @@
 
 (function_param
   pattern: (identifier_pattern
-    !pattern
     name: [
       (identifier) @variable.parameter
       (raw_identifier
@@ -1007,7 +996,6 @@
 
 (closure_param
   pattern: (identifier_pattern
-    !pattern
     name: [
       (identifier) @variable.parameter
       (raw_identifier
@@ -1121,6 +1109,14 @@
   .
   "::" .)
 
+(visibility
+  (simple_path
+    [
+      (identifier) @module
+      (raw_identifier
+        _ @module)
+    ]))
+
 (macro_rules_definition
   "!" @punctuation.special)
 
@@ -1186,29 +1182,21 @@
     "yield"
   ] @variable.parameter)
 
-(_
-  "$"
-  .
-  [
-    (line_comment)
-    (block_comment)
-  ]*
-  .
+(macro_binding
   name: [
-    "_"
-    (identifier)
-  ] @variable.parameter)
+    "_" @variable.parameter
+    (identifier) @variable.parameter
+    (raw_identifier
+      _ @variable.parameter)
+  ])
 
-(_
-  "$"
-  .
-  [
-    (line_comment)
-    (block_comment)
-  ]*
-  .
-  name: (raw_identifier
-    _ @variable.parameter))
+(macro_metavariable
+  name: [
+    "_" @variable.parameter
+    (identifier) @variable.parameter
+    (raw_identifier
+      _ @variable.parameter)
+  ])
 
 (macro_metavariable
   name: "crate" @module.builtin)

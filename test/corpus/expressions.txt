@@ -1222,6 +1222,29 @@ fn f(x: X, b: B) {
             consequence: (block_expression)))))))
 
 ==================
+A return before a slash is divided by the following qualified path
+==================
+fn f(){return /<T>::A}
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        value: (arithmetic_or_logical_expression
+          left: (return_expression)
+          right: (path_expression
+            (qualified_path_in_expression
+              (qualified_path_type
+                type: (type_path
+                  (type_path_segment
+                    (identifier))))
+              (path_expr_segment
+                (identifier)))))))))
+
+==================
 A prefix range in a condition can end at a double borrow
 ==================
 fn f(){if .. &&x {}}
@@ -1800,6 +1823,80 @@ fn f(){if break .. {}}
 ---
 
 
+
+==================
+A block after return in a condition is its value but a block after break is the body
+==================
+fn f(){if return {} {} if break {}}
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (expression_statement
+          (if_expression
+            condition: (conditions
+              (return_expression
+                value: (block_expression)))
+            consequence: (block_expression)))
+        (expression_statement
+          (if_expression
+            condition: (conditions
+              (break_expression))
+            consequence: (block_expression)))))))
+
+==================
+A block taken as the value of a return leaves the if without a body
+:error
+==================
+fn f(){if return {}}
+---
+
+
+
+==================
+A return consumes the start of a following let condition
+:error
+==================
+fn f(x: u8){if return && let _ = x {}}
+---
+
+
+
+==================
+Adjacent bars close a parameter list and open the next closure
+==================
+fn f(){|a||b| c; | || | a}
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (expression_statement
+          (closure_expression
+            (closure_param
+              pattern: (identifier_pattern
+                name: (identifier)))
+            body: (closure_expression
+              (closure_param
+                pattern: (identifier_pattern
+                  name: (identifier)))
+              body: (path_expression
+                (path_in_expression
+                  (path_expr_segment
+                    (identifier)))))))
+        value: (closure_expression
+          body: (closure_expression
+            body: (path_expression
+              (path_in_expression
+                (path_expr_segment
+                  (identifier))))))))))
 
 ==================
 A qualified path can name a destructured tuple struct
@@ -2514,3 +2611,95 @@ fn f(){break ('a: loop {});}
                   (lifetime_token
                     (identifier_text)))
                 (block_expression)))))))))
+
+==================
+Double references and an empty closure preserve individual punctuation ranges
+:cst
+==================
+fn f(){let &&x:&&T=&&v;||x}
+
+---
+
+0:0  - 1:0    crate
+0:0  - 0:27     item
+0:0  - 0:27       function
+0:0  - 0:2          "fn"
+0:3  - 0:4          name: identifier `f`
+0:4  - 0:6          function_parameters
+0:4  - 0:5            "("
+0:5  - 0:6            ")"
+0:6  - 0:27         body: block_expression
+0:6  - 0:7            "{"
+0:7  - 0:23           let_statement
+0:7  - 0:10             "let"
+0:11 - 0:14             pattern: reference_pattern
+0:11 - 0:12               "&"
+0:12 - 0:13               "&"
+0:13 - 0:14               identifier_pattern
+0:13 - 0:14                 name: identifier `x`
+0:14 - 0:15             ":"
+0:15 - 0:18             type: reference_type
+0:15 - 0:16               "&"
+0:16 - 0:18               type: reference_type
+0:16 - 0:17                 "&"
+0:17 - 0:18                 type: type_path
+0:17 - 0:18                   type_path_segment
+0:17 - 0:18                     identifier `T`
+0:18 - 0:19             "="
+0:19 - 0:22             value: borrow_expression
+0:19 - 0:20               "&"
+0:20 - 0:21               "&"
+0:21 - 0:22               value: path_expression
+0:21 - 0:22                 path_in_expression
+0:21 - 0:22                   path_expr_segment
+0:21 - 0:22                     identifier `v`
+0:22 - 0:23             ";"
+0:23 - 0:26           value: closure_expression
+0:23 - 0:24             "|"
+0:24 - 0:25             "|"
+0:25 - 0:26             body: path_expression
+0:25 - 0:26               path_in_expression
+0:25 - 0:26                 path_expr_segment
+0:25 - 0:26                   identifier `x`
+0:26 - 0:27           "}"
+
+==================
+An empty closure behind a jump or range operator is its operand
+==================
+fn f(){'a: loop {break 'a || x..|| y;} return || z}
+
+---
+
+(crate
+  (item
+    (function
+      name: (identifier)
+      (function_parameters)
+      body: (block_expression
+        (expression_statement
+          (loop_expression
+            (loop_label
+              (lifetime_token
+                (identifier_text)))
+            (block_expression
+              (expression_statement
+                (break_expression
+                  (lifetime_token
+                    (identifier_text))
+                  value: (closure_expression
+                    body: (range_expression
+                      start: (path_expression
+                        (path_in_expression
+                          (path_expr_segment
+                            (identifier))))
+                      end: (closure_expression
+                        body: (path_expression
+                          (path_in_expression
+                            (path_expr_segment
+                              (identifier))))))))))))
+        value: (return_expression
+          value: (closure_expression
+            body: (path_expression
+              (path_in_expression
+                (path_expr_segment
+                  (identifier))))))))))

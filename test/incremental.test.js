@@ -5,6 +5,22 @@ import { createParser, replace } from "./support/parser.js";
 
 const cases = [
   {
+    name: "Editing ampersand adjacency and closure bars preserves their owners",
+    initial: "fn f(){let &&x=&&v;||x && y || z}",
+    edits: [
+      ["&&x", "& &x", false],
+      ["&&v", "&/*gap*/&v", false],
+      ["||x", "return||x", false],
+      ["return||x", "a||x", false],
+      ["a||x", "| |x", false],
+      ["| |x", "|a||b|x", false],
+      ["|a||b|", "|a||b", true],
+      ["|a||b", "||", false],
+      ["& &x", "&&x", false],
+      ["&/*gap*/&v", "&&v", false],
+    ],
+  },
+  {
     name: "Separators and nested block delimiters change only the affected literal or comment",
     initial: "m!{0x1234u32 /* a b */}",
     edits: [

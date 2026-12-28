@@ -12367,10 +12367,6 @@
           {
             "type": "path_in_expression",
             "named": true
-          },
-          {
-            "type": "qualified_path_in_expression",
-            "named": true
           }
         ]
       }

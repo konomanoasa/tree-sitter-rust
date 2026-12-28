@@ -293,7 +293,7 @@ test("A macro input keeps the same tokens in item, expression, type and pattern 
   }
 });
 
-test("Macro punctuation retains its whole source range in calls and transcribers", () => {
+test("Macro punctuation retains its whole source range in calls, matchers and transcribers", () => {
   for (const [input, punctuation] of [
     ["S<-1>", "<-"],
     ["A<<B as T>::C>", "<<"],
@@ -304,6 +304,7 @@ test("Macro punctuation retains its whole source range in calls and transcribers
   ]) {
     for (const source of [
       `m!{ ${input} } fn after(){}`,
+      `macro_rules! m { (${input}) => {} } fn after(){}`,
       `macro_rules! m { () => { ${input} } } fn after(){}`,
     ]) {
       const root = createParser().parse(source).rootNode;

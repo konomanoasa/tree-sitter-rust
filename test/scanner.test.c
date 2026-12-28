@@ -48,6 +48,29 @@ static Input input_for(const char *text) {
     .length = strlen(text)};
 }
 
+static void pair_start_ends_after_the_first_adjacent_symbol(void) {
+  static const struct {
+    const char *adjacent, *separated, *single;
+    int kind;
+  } cases[] = {
+    {"&&x", "&/*gap*/&x", "&", DOUBLE_BORROW_START},
+    {"||x", "|/*gap*/|x", "|", EMPTY_CLOSURE_START},
+  };
+  for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
+    bool valid[TOKEN_COUNT] = {
+      [DOUBLE_BORROW_START] = true,
+      [EMPTY_CLOSURE_START] = true
+    };
+    Input input = input_for(cases[i].adjacent);
+    assert(tree_sitter_rust_external_scanner_scan(NULL, &input.lexer, valid));
+    assert(input.lexer.result_symbol == cases[i].kind && input.marked == 1);
+    input = input_for(cases[i].separated);
+    assert(!tree_sitter_rust_external_scanner_scan(NULL, &input.lexer, valid));
+    input = input_for(cases[i].single);
+    assert(!tree_sitter_rust_external_scanner_scan(NULL, &input.lexer, valid));
+  }
+}
+
 static void macro_end_looks_past_comments_without_consuming_them(void) {
   static const struct {
     const char *follower;
@@ -268,6 +291,7 @@ int main(void) {
   word_left_to_the_lexer_reads_only_a_non_ascii_follower();
   repetition_open_keeps_lookahead_within_its_group();
   source_start_returns_only_an_enabled_marker();
+  pair_start_ends_after_the_first_adjacent_symbol();
   macro_end_looks_past_comments_without_consuming_them();
   recovery_distinguishes_a_saved_literal_closer_from_a_new_opener();
   raw_string_allows_255_hashes_and_rejects_256();

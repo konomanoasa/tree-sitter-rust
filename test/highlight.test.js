@@ -276,6 +276,8 @@ const cases = [
       ["super", "module.builtin"],
       ["::", delimiter],
       ["b", "module"],
+      ["::", delimiter],
+      ["super", "module.builtin"],
       [")", bracket],
       ["mod", "keyword.import"],
       [" "],
@@ -371,6 +373,9 @@ const cases = [
       ["::", delimiter],
       ["c", "variable"],
       [",", delimiter],
+      ["::", delimiter],
+      ["self", "module.builtin"],
+      [",", delimiter],
       ["self", "variable.builtin"],
       [")}", bracket],
     ],
@@ -440,6 +445,40 @@ const cases = [
       [")", bracket],
       [";", delimiter],
       [" "],
+      ["}", bracket],
+    ],
+  },
+  {
+    name: "A parameter pattern that is one identifier pattern names the parameter with or without a subpattern",
+    parts: [
+      ["fn", "keyword.function"],
+      [" "],
+      ["f", "function"],
+      ["(", bracket],
+      ["mut", "keyword.modifier"],
+      [" "],
+      ["a", "variable.parameter"],
+      [":", delimiter],
+      ["T", "type"],
+      [",", delimiter],
+      ["b", "variable.parameter"],
+      ["@", "operator"],
+      ["[", bracket],
+      ["c", "variable"],
+      ["]", bracket],
+      [":", delimiter],
+      ["T", "type"],
+      ["){", bracket],
+      ["|", bracket],
+      ["r#d", "variable.parameter"],
+      ["@", "operator"],
+      ["_", "character.special"],
+      [",", delimiter],
+      ["[", bracket],
+      ["e", "variable"],
+      ["]", bracket],
+      ["|", bracket],
+      ["a", "variable"],
       ["}", bracket],
     ],
   },
@@ -755,6 +794,31 @@ test("Raw identifiers, placeholders and keyword metavariables keep parameter cap
   );
 });
 
+test("A metavariable that survives damage keeps the parameter capture of its name", () => {
+  const parser = createParser();
+  const query = new Parser.Query(rust, rust.HIGHLIGHTS_QUERY);
+  for (const source of [
+    "macro_rules! m { ($] x:tt) => {} }",
+    "macro_rules! m { () => { $) x } }",
+    "macro_rules! m { () => { $) r#x } }",
+  ]) {
+    const { rootNode } = parser.parse(source);
+    assert.equal(rootNode.hasError, true, source);
+    const captured = query
+      .captures(rootNode)
+      .filter(({ name }) => name === "variable.parameter")
+      .map(({ node }) => node.startIndex);
+    const names = rootNode
+      .descendantsOfType(["macro_binding", "macro_metavariable"])
+      .flatMap((node) => node.childForFieldName("name") ?? [])
+      .filter((name) => name.text);
+    assert.ok(
+      names.every((name) => captured.includes(name.startIndex)),
+      source,
+    );
+  }
+});
+
 test("Ordinary macro tokens cannot acquire Rust roles in a nested group or repetition", () => {
   const body =
     "do { if (self) break; } while (false) fn f(x) r#gen union Self crate super + & | ! _";
@@ -808,22 +872,6 @@ test("Repetition separators color token leaves and preserve each literal compone
       .filter((c) => ["number.float", "string"].includes(c.name))
       .map((c) => c.node.text),
     ["0", ".", "1", "sep"],
-  );
-});
-
-test("Only standalone parameter bindings receive the parameter capture", () => {
-  const parser = createParser();
-  const tree = parser.parse(
-    "fn f(arg @ Some(_): T, mut plain: T){|bound @ Some(_), r#type| plain;}",
-  );
-  assert.equal(tree.rootNode.hasError, false);
-  const query = new Parser.Query(rust, rust.HIGHLIGHTS_QUERY);
-  assert.deepEqual(
-    query
-      .captures(tree.rootNode)
-      .filter(({ name }) => name === "variable.parameter")
-      .map(({ node }) => node.text),
-    ["plain", "r#", "type"],
   );
 });
 
@@ -966,6 +1014,32 @@ test("The continuation capture spans the original CRLF and its trailing whitespa
       .filter(({ name }) => name === "string.escape")
       .map(({ node }) => [node.type, node.text, node.childCount]),
     [["escape_sequence", "\\\r\n \t\n", 0]],
+  );
+});
+
+test("Borrow and closure leaves have separate captures while logical operators stay whole", () => {
+  const source = "fn f(){let &&x:&&T=&&v;||x && y || z; if let a=v && a {}}";
+  const root = createParser().parse(source).rootNode;
+  assert.equal(root.hasError, false);
+  const query = new Parser.Query(rust, rust.HIGHLIGHTS_QUERY);
+  assert.deepEqual(
+    query
+      .captures(root)
+      .filter(({ node }) => /^[&|]+$/.test(node.text))
+      .map(({ node, name }) => [node.startIndex, node.text, name]),
+    [
+      [11, "&", "operator"],
+      [12, "&", "operator"],
+      [15, "&", "operator"],
+      [16, "&", "operator"],
+      [19, "&", "operator"],
+      [20, "&", "operator"],
+      [23, "|", bracket],
+      [24, "|", bracket],
+      [27, "&&", "operator"],
+      [32, "||", "operator"],
+      [49, "&&", "operator"],
+    ],
   );
 });
 

@@ -10,6 +10,8 @@
 [Tree-sitter](https://tree-sitter.github.io/tree-sitter/) grammar for
 Rust 1.101.0.
 
+This grammar was written from scratch.
+
 ## Installation
 
 ```sh
