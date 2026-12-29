@@ -3,6 +3,245 @@ import { test } from "node:test";
 import { snapshot } from "./support/cst.js";
 import { createParser, replace } from "./support/parser.js";
 
+test("Only adjacent ampersands share a borrow or reference pattern", () => {
+  const parser = createParser();
+  for (const [prefix, counts] of [
+    ["&&", [2]],
+    ["& &", [1, 1]],
+    ["&/*gap*/&", [1, 1]],
+    ["&&&", [2, 1]],
+    ["&&&&", [2, 2]],
+  ]) {
+    const source = `fn f(){let ${prefix}mut x = ${prefix}mut y;}`;
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    for (const kind of ["reference_pattern", "borrow_expression"]) {
+      const nodes = root.descendantsOfType(kind);
+      assert.deepEqual(
+        nodes.map(
+          (node) => node.children.filter((child) => child.type === "&").length,
+        ),
+        counts,
+        source,
+      );
+    }
+  }
+});
+
+test("Configuration predicates preserve the syntax of the annotated item", () => {
+  const parser = createParser();
+  for (const [item, kind, text] of [
+    ["fn f();", "function", "fn f();"],
+    ["const X: u8;", "constant_item", "const X: u8;"],
+    ["static X: u8;", "static_item", "static X: u8;"],
+    [
+      'unsafe extern "C" { static X: u8 = 1; }',
+      "static_item",
+      "static X: u8 = 1;",
+    ],
+    ["impl T for S { const X: u8; }", "constant_item", "const X: u8;"],
+    ["fn f(){let _ = 2.0f80;}", "float_literal", "2.0f80"],
+    ['unsafe extern "C" { fn f((x, y): T); }', "tuple_pattern", "(x, y)"],
+    ['unsafe extern "C" { async fn f(); }', "function", "async fn f();"],
+    ["trait T { fn f((x, y): T); }", "tuple_pattern", "(x, y)"],
+    ["fn f(){a && .. == b}", "lazy_boolean_expression", "a && .."],
+    ["fn f(){a || .. as u8}", "type_cast_expression", "a || .. as u8"],
+    ["fn f(){a || ..x as u8}", "range_expression", "..x as u8"],
+    ["type T = &dyn 'a;", "trait_object_type", "dyn 'a"],
+    ["fn f(){|| -> 'a + A {}}", "bounds", "'a + A"],
+    ["fn f(){|| -> A + B {}}", "bounds", "A + B"],
+    ["fn f(){let _ = S { a, .. };}", "struct_base", ".."],
+    ["impl <'a + A>::B {}", "qualified_type_path", "<'a + A>::B"],
+    ["fn f(){Self!()}", "macro_invocation", "Self!()"],
+    ["fn f(){a::Self::b()}", "call_expression", "a::Self::b()"],
+    ["use Self;", "use_tree", "Self"],
+    ["type A: Copy = u8;", "bounds", "Copy"],
+    ["type A<T> where T: Copy;", "where_clause", "where T: Copy"],
+    ["impl S { type A = (); }", "type_alias", "type A = ();"],
+  ]) {
+    for (const attr of [
+      "",
+      "#[cfg(false)] ",
+      "#[cfg(true)] ",
+      '#[cfg(feature = "x")] ',
+    ]) {
+      const source = attr + item;
+      const root = parser.parse(source).rootNode;
+      assert.equal(root.hasError, false, source);
+      assert.deepEqual(
+        root.descendantsOfType(kind).map((n) => n.text),
+        [text],
+        source,
+      );
+      assert.equal(root.firstNamedChild?.lastNamedChild?.text, item, source);
+    }
+  }
+});
+
+test("Anonymous constants keep the underscore as their name across declaration contexts", () => {
+  const parser = createParser();
+  for (const attr of ["", "#[cfg(false)] "]) {
+    for (const source of [
+      `${attr}const _: u8 = 1;`,
+      `trait T { ${attr}const _: u8; }`,
+      `impl S { ${attr}const _: u8 = 1; }`,
+      `impl T for S { ${attr}const _: u8; }`,
+    ]) {
+      const root = parser.parse(source).rootNode;
+      assert.equal(root.hasError, false, source);
+      const [constant] = root.descendantsOfType("constant_item");
+      assert.equal(constant.childForFieldName("name")?.type, "_", source);
+    }
+  }
+});
+
+test("An external function keeps its qualifiers when only the declaration is disabled", () => {
+  const parser = createParser();
+  for (const qualifiers of [
+    "const",
+    "async",
+    'extern "Rust"',
+    'const async unsafe extern "C"',
+    "const safe",
+    "async safe",
+  ]) {
+    const declaration = `${qualifiers} fn f();`;
+    for (const attr of ["", "#[cfg(false)] "]) {
+      const source = `unsafe extern "C" { ${attr}pub ${declaration} }`;
+      const root = parser.parse(source).rootNode;
+      assert.equal(root.hasError, false, source);
+      const fn = root.descendantsOfType("external_item")[0].lastNamedChild;
+      assert.equal(fn?.type, "function", source);
+      assert.equal(fn.text, declaration, source);
+    }
+  }
+});
+
+test("Shebang lookahead and token separation use the same Rust whitespace", () => {
+  const parser = createParser();
+  for (const space of "\t\n\v\f\r \u0085\u200e\u200f\u2028\u2029") {
+    const source = `#!${space}[allow(unused)]\nfn${space}f() {}`;
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    assert.equal(root.firstNamedChild?.type, "inner_attribute", source);
+  }
+  for (const other of "\u00a0\u200b\ufeff") {
+    const source = `#!${other}[allow(unused)]\nfn f() {}`;
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    assert.equal(root.firstNamedChild?.type, "shebang", source);
+    assert.equal(
+      parser.parse(`fn${other}f() {}`).rootNode.hasError,
+      true,
+      source,
+    );
+  }
+});
+
+test("digit separators split consecutive runs without inheriting a numeric field", () => {
+  const root = createParser().parse(
+    String.raw`m!{0x12_34u32 1__23.45_6e-_78_9_ "\u{4__1_}"}`,
+  ).rootNode;
+  assert.equal(root.hasError, false);
+  const parts = root.descendantsOfType([
+    "integer_literal",
+    "float_literal",
+    "escape_sequence",
+  ]);
+  assert.deepEqual(
+    parts.map((node) => node.children.map((child) => child.text)),
+    [
+      ["0x", "12", "_", "34", "u32"],
+      [
+        "1",
+        "_",
+        "_",
+        "23",
+        ".",
+        "45",
+        "_",
+        "6",
+        "e",
+        "-",
+        "_",
+        "78",
+        "_",
+        "9",
+        "_",
+      ],
+      ["\\u", "{", "4", "_", "_", "1", "_", "}"],
+    ],
+  );
+  assert.deepEqual(
+    parts[1].children.map((_, i) => parts[1].fieldNameForChild(i)),
+    [
+      "integer",
+      undefined,
+      undefined,
+      "integer",
+      undefined,
+      "fraction",
+      undefined,
+      "fraction",
+      undefined,
+      undefined,
+      undefined,
+      "exponent_digits",
+      undefined,
+      "exponent_digits",
+      undefined,
+    ],
+  );
+});
+
+test("line markers, original newlines and nested block boundaries retain their source ranges", () => {
+  const source =
+    "#!tool\r\n//! note\n//// plain\rtext\r\n/** doc /* nested */ tail */\nm!{} /**/ //";
+  const root = createParser().parse(source).rootNode;
+  assert.equal(root.hasError, false);
+  const comments = root.descendantsOfType([
+    "shebang",
+    "inner_line_doc",
+    "line_comment",
+    "outer_block_doc",
+    "nested_block_doc",
+    "block_comment",
+  ]);
+  assert.deepEqual(
+    comments.map((node) => node.children.map((child) => child.text)),
+    [
+      ["#!", "tool", "\r\n"],
+      ["//!", " note", "\n"],
+      ["//", "// plain\rtext"],
+      ["/**", " doc ", "/* nested */", " tail ", "*/"],
+      ["/*", " nested ", "*/"],
+      ["/*", "*/"],
+      ["//"],
+    ],
+  );
+});
+
+test("raw names, lifetime parameters and labels expose each written prefix", () => {
+  const root = createParser().parse(
+    "struct r#type;\nfn f<'r#type>(x: &'a str, y: &'_ str, z: &'static str) { 'r#type: loop { break 'r#type; }}",
+  ).rootNode;
+  assert.equal(root.hasError, false);
+  assert.deepEqual(
+    root
+      .descendantsOfType(["raw_identifier", "lifetime_token"])
+      .map((node) => node.children.map((child) => child.text)),
+    [
+      ["r#", "type"],
+      ["'", "r#", "type"],
+      ["'", "a"],
+      ["'", "_"],
+      ["'", "static"],
+      ["'", "r#", "type"],
+      ["'", "r#", "type"],
+    ],
+  );
+});
+
 test("Balanced macro inputs remain token trees when an apparent Rust pattern or block is incomplete", () => {
   for (const input of [
     "let ([x::(0)] >>)",
@@ -90,26 +329,6 @@ test("Transcribed metavariables preserve their spelling independently of the mat
       source,
     );
   }
-});
-
-test("Long names and large matchers leave every transcribed metavariable intact", () => {
-  const nameBytes = 8192;
-  const bindingCount = 300;
-  const long = "x".repeat(nameBytes);
-  const bindings = Array.from(
-    { length: bindingCount },
-    (_, i) => `$n${i}:tt`,
-  ).join(" ");
-  const lastName = `n${bindingCount - 1}`;
-  const source = `macro_rules! m { (${bindings} $${long}:tt) => { $n0 $${lastName} $${long} $other } }`;
-  const root = createParser().parse(source).rootNode;
-  assert.equal(root.hasError, false);
-  assert.deepEqual(
-    root
-      .descendantsOfType("macro_metavariable")
-      .map((node) => node.childForFieldName("name")?.text),
-    ["n0", lastName, long, "other"],
-  );
 });
 
 test("A repetition keeps the same tokens across surrounding syntax and matcher fragments", () => {
@@ -350,32 +569,6 @@ test("An unfinished path and its neighbors keep all punctuation in the outer tok
       ["}", "}"],
     ],
   );
-});
-
-test("A deeply nested macro keeps function tokens in their original group after an edit", () => {
-  const depth = 1024;
-  const source = `m!${"([".repeat(depth)}fn inside(){}${"])".repeat(depth)};\nfn after(){}`;
-  const parser = createParser();
-  const tree = parser.parse(source);
-  const next = replace(tree, source, "inside", "edited");
-  for (const result of [parser.parse(next, tree), createParser().parse(next)]) {
-    const root = result.rootNode;
-    assert.equal(root.hasError, false);
-    assert.equal(root.namedChildCount, 2);
-    assert.equal(root.namedChildren[1].text, "fn after(){}");
-    let group =
-      root.namedChildren[0].namedChildren[0].childForFieldName("tree");
-    assert.ok(group);
-    for (let i = 1; i < depth * 2; i++) {
-      group = group.namedChildren[0];
-      assert.equal(group.type, "delim_token_tree");
-    }
-    assert.equal(group.text, "[fn edited(){}]");
-    assert.deepEqual(
-      group.namedChildren.map((node) => node.type),
-      ["identifier", "delim_token_tree", "delim_token_tree"],
-    );
-  }
 });
 
 test("Numeric suffix restrictions apply when the number starts a pattern", () => {

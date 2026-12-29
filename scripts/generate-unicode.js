@@ -8,7 +8,7 @@ const sources = [
   `https://www.unicode.org/Public/${version}/ucd/PropList.txt`,
 ];
 
-async function readUcd(source) {
+async function readUcd(source, version) {
   const response = await fetch(source, { signal: AbortSignal.timeout(30_000) });
   if (!response.ok) throw new Error(`${source} returned ${response.status}`);
   const text = await response.text();
@@ -34,7 +34,9 @@ const check = process.argv[2] === "--check";
 if (process.argv.length !== (check ? 3 : 2))
   throw new Error("Usage: node scripts/generate-unicode.js [--check]");
 
-const [core, propList] = await Promise.all(sources.map(readUcd));
+const [core, propList] = await Promise.all(
+  sources.map((source) => readUcd(source, version)),
+);
 const properties = {
   Pattern_White_Space: propertyRanges(propList, /^Pattern_White_Space$/),
   XID_Continue: propertyRanges(core, /^XID_Continue$/),
