@@ -8,7 +8,7 @@
 [![Swift Package Index](https://img.shields.io/github/v/tag/konomanoasa/tree-sitter-rust?sort=semver&label=swift%20package%20index&color=ea7233)](https://swiftpackageindex.com/konomanoasa/tree-sitter-rust)
 
 [Tree-sitter](https://tree-sitter.github.io/tree-sitter/) grammar for
-Rust 1.101.0.
+Rust 1.101.0, Edition 2024.
 
 This grammar was written from scratch.
 
