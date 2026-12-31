@@ -13,7 +13,6 @@ const colon = ($) => seq(":", $._colon_end);
 const bang = ($) => seq("!", $._bang_end);
 const slash = ($) => alias($._slash, "/");
 const pound = ($) => seq("#", $._pound_end);
-// Keep _brace_end optional for missing-brace recovery.
 const rightBrace = ($) => seq("}", optional($._brace_end));
 const greaterThan = ($) => alias($._greater_than, ">");
 const typeOpen = ($) => alias($._type_open, "(");

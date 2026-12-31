@@ -178,7 +178,6 @@ static bool word_start(TSLexer *lexer, Word *word) {
   return true;
 }
 
-// -1 marks a split surrogate pair consumed past the word.
 static int32_t read_word(TSLexer *lexer, Word *word) {
   for (;;) {
     int32_t c = lexer->lookahead;
