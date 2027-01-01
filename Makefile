@@ -1,5 +1,5 @@
 NAME := tree-sitter-rust
-VERSION := 0.10.3
+VERSION := 0.10.4
 DESCRIPTION := Tree-sitter grammar for Rust.
 HOMEPAGE_URL := https://github.com/konomanoasa/tree-sitter-rust
 
